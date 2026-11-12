@@ -3,21 +3,27 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.auth import current_user
 from backend.db import get_db
-from backend.models import Message, Thread
+from backend.models import Message, Thread, User
 from backend.schemas import MessageOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
 
 @router.get("", response_model=list[ThreadOut])
-def list_threads(db: Session = Depends(get_db)) -> list[Thread]:
-    return list(db.scalars(select(Thread).order_by(Thread.created_at.desc())))
+def list_threads(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[Thread]:
+    return list(db.scalars(select(Thread).where(Thread.user_id == user.id).order_by(Thread.created_at.desc())))
 
 
 @router.get("/{thread_id}/messages", response_model=list[MessageOut])
-async def thread_messages(thread_id: str, request: Request, db: Session = Depends(get_db)) -> list[MessageOut]:
+async def thread_messages(
+    thread_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> list[MessageOut]:
     """What a person saw in this conversation: their questions and the agent's answers (no tool traffic)."""
+    thread = db.get(Thread, thread_id)
+    if thread is None or thread.user_id != user.id:  # unknown and someone else's look the same: nothing to see
+        return []
     saved = db.scalars(select(Message).where(Message.thread_id == thread_id).order_by(Message.id)).all()
     if saved:
         return [MessageOut(role=m.role, content=m.content) for m in saved]

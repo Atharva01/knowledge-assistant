@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app import inference
+from backend.auth import current_user
 from backend.schemas import AskRequest, AskResponse, SourceOut
 
-router = APIRouter(tags=["ask"])
+router = APIRouter(tags=["ask"], dependencies=[Depends(current_user)])  # logged-in users only: every call spends LLM credits
 
 
 @router.post("/ask", response_model=AskResponse)

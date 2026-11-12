@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.auth import current_user
 from backend.db import get_session_factory
-from backend.models import Message, Thread
+from backend.models import Message, Thread, User
 
 router = APIRouter(tags=["chat"])
 
@@ -18,11 +19,14 @@ def last_user_text(input_data: RunAgentInput) -> str | None:
     return next((m.content for m in reversed(input_data.messages) if m.role == "user" and isinstance(m.content, str)), None)
 
 
-def remember_question(db: Session, input_data: RunAgentInput) -> None:
-    """Add a new thread to the thread list (titled with its first question) and save the question."""
+def remember_question(db: Session, input_data: RunAgentInput, user: User) -> None:
+    """Add a new thread to the thread list (titled with its first question, owned by `user`) and save the question."""
     question = last_user_text(input_data)
-    if not db.get(Thread, input_data.thread_id):
-        db.add(Thread(id=input_data.thread_id, title=(question or "New conversation")[:60]))
+    thread = db.get(Thread, input_data.thread_id)
+    if thread is None:
+        db.add(Thread(id=input_data.thread_id, user_id=user.id, title=(question or "New conversation")[:60]))
+    elif thread.user_id != user.id:  # someone else's conversation: the agent's memory under this id must stay theirs
+        raise HTTPException(404, "unknown thread")
     if question:
         db.add(Message(thread_id=input_data.thread_id, role="user", content=question))
     db.commit()
@@ -35,13 +39,14 @@ def is_reasoning(event) -> bool:
 
 @router.post("/chat")
 async def chat(
-    input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory)
+    input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory),
+    user: User = Depends(current_user),
 ) -> StreamingResponse:
     agent = getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
     with factory() as db:
-        remember_question(db, input_data)  # ponytail: a quick blocking SQLite write inside the async handler; fine for one user
+        remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept"))
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
 

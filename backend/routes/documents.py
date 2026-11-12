@@ -8,11 +8,13 @@ from sqlalchemy.orm import Session
 
 from app import ingest
 from app.vectorstore import get_vector_store
+from backend.auth import current_user
 from backend.db import get_db
 from backend.models import Document
 from backend.schemas import DocumentOut, IngestResponse
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+# The document library is shared: any logged-in user can list, upload and delete.
+router = APIRouter(prefix="/documents", tags=["documents"], dependencies=[Depends(current_user)])
 _ingest_lock = threading.Lock()  # ponytail: Chroma's local store has one writer, so ingests run one at a time; add a job queue if uploads must not wait
 
 
