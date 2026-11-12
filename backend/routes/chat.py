@@ -1,0 +1,76 @@
+"""POST /chat: the agent over AG-UI. The body is the standard AG-UI `RunAgentInput` (threadId, runId, messages, ...),
+the reply is a stream of AG-UI events (server-sent events). The agent's own memory lives in its checkpointer, keyed by
+`threadId`: a client may send only the new user message and still continue the thread. What the person SEES (questions
+and answers) is saved separately in the `messages` table, because the agent's memory gets trimmed by summarization."""
+from ag_ui.core.types import RunAgentInput
+from ag_ui.encoder import EventEncoder
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session, sessionmaker
+
+from backend.db import get_session_factory
+from backend.models import Message, Thread
+
+router = APIRouter(tags=["chat"])
+
+
+def last_user_text(input_data: RunAgentInput) -> str | None:
+    return next((m.content for m in reversed(input_data.messages) if m.role == "user" and isinstance(m.content, str)), None)
+
+
+def remember_question(db: Session, input_data: RunAgentInput) -> None:
+    """Add a new thread to the thread list (titled with its first question) and save the question."""
+    question = last_user_text(input_data)
+    if not db.get(Thread, input_data.thread_id):
+        db.add(Thread(id=input_data.thread_id, title=(question or "New conversation")[:60]))
+    if question:
+        db.add(Message(thread_id=input_data.thread_id, role="user", content=question))
+    db.commit()
+
+
+def is_reasoning(event) -> bool:
+    """The model's hidden reasoning (REASONING_* events) is not for the UI."""
+    return event.type.value.startswith("REASONING")
+
+
+@router.post("/chat")
+async def chat(
+    input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory)
+) -> StreamingResponse:
+    agent = getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
+    if agent is None:
+        raise HTTPException(503, "chat agent is not ready")
+    with factory() as db:
+        remember_question(db, input_data)  # ponytail: a quick blocking SQLite write inside the async handler; fine for one user
+    encoder = EventEncoder(accept=request.headers.get("accept"))
+    run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
+
+    async def events():
+        step, hidden, answers = "", set(), {}  # answers: message id -> text shown to the person, in order
+        try:
+            async for event in run.run(input_data):
+                kind = event.type.value
+                if kind == "STEP_STARTED":
+                    step = event.step_name
+                if kind.startswith("TEXT_MESSAGE"):
+                    mid = event.message_id
+                    # The summarizer's output is streamed like an answer, but it is the agent's private notes: never show it.
+                    if kind == "TEXT_MESSAGE_START" and step.startswith("SummarizationMiddleware"):
+                        hidden.add(mid)
+                    if mid in hidden:
+                        continue
+                    if kind == "TEXT_MESSAGE_START":
+                        answers[mid] = ""
+                    elif kind == "TEXT_MESSAGE_CONTENT":
+                        answers[mid] = answers.get(mid, "") + event.delta
+                elif is_reasoning(event):
+                    continue
+                yield encoder.encode(event)
+        finally:  # also runs when the person presses Stop: keep whatever was already written
+            with factory() as db:
+                for text in answers.values():
+                    if text.strip():
+                        db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text))
+                db.commit()
+
+    return StreamingResponse(events(), media_type=encoder.get_content_type())
