@@ -1,0 +1,91 @@
+"""Retrieval eval: recall@k, MRR and latency per config over eval/qa.jsonl.
+
+Run (after `python -m app.ingest <pdfs>`):  python -m eval.run
+
+A chunk counts as relevant if it comes from the row's `source` and its text contains ALL
+`answer_contains` strings (NFKC, lowercased, whitespace-collapsed). Labels therefore survive
+re-chunking, and no LLM judge is needed.
+"""
+import json
+import re
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+from app.retrieve import retrieve
+from app.vectorstore import get_vector_store
+
+QA = Path(__file__).with_name("qa.jsonl")
+KS = (1, 3, 5)
+POOL = 30  # chunks retrieved per query
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", s)).lower()
+
+
+def key(meta: dict) -> str:  # same as the chunk id: "{doc_hash}:{chunk_index}"
+    return f"{meta['doc_hash']}:{meta['chunk_index']}"
+
+
+def dense(query: str) -> list[str]:
+    hits = get_vector_store().similarity_search_with_score(query, k=POOL)
+    return [key(d.metadata) for d, _ in hits]
+
+
+def reranked(query: str) -> list[str]:  # the real app.retrieve path, full pool so ranks beyond k are visible
+    return [key(d.metadata) for d in retrieve(query, k=POOL, n=POOL)]
+
+
+CONFIGS = {"dense": dense, "rerank": reranked}
+
+
+def pct(sorted_ms: list[float], p: float) -> float:
+    return sorted_ms[int(p * (len(sorted_ms) - 1))]
+
+
+def main() -> None:
+    rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()]
+    stored = get_vector_store().get(include=["documents", "metadatas"])
+    corpus = {key(m): (norm(d), m["source"]) for d, m in zip(stored["documents"], stored["metadatas"])}
+    if not corpus:
+        sys.exit("store is empty: run `python -m app.ingest <file.pdf>` first")
+
+    relevant = []
+    for r in rows:
+        rel = {k for k, (text, src) in corpus.items()
+               if src == r["source"] and all(norm(a) in text for a in r["answer_contains"])}
+        if not rel:  # a gold label that matches nothing is a bug in qa.jsonl, not a retrieval miss
+            sys.exit(f"gold error: no chunk in {r['source']} contains {r['answer_contains']} ({r['q']!r})")
+        relevant.append(rel)
+
+    print(f"{len(rows)} questions | corpus: {len(corpus)} chunks from {len({s for _, s in corpus.values()})} docs")
+    if len(corpus) < 100:
+        print(f"WARNING: recall@{max(KS)} covers {max(KS) / len(corpus):.0%} of the corpus; "
+              "with so few chunks differences between configs are mostly noise. Ingest more documents.")
+
+    header = f"{'config':<10}" + "".join(f"{f'R@{k}':>7}" for k in KS) + f"{'MRR':>7}{'p50ms':>8}{'p95ms':>8}"
+    print("\n" + header + "\n" + "-" * len(header))
+    misses = {}
+    for name, fn in CONFIGS.items():
+        fn(rows[0]["q"])  # warm-up: first call loads the embedding model
+        ranks, lat = [], []
+        for r, rel in zip(rows, relevant):
+            t = time.perf_counter()
+            ranked = fn(r["q"])
+            lat.append((time.perf_counter() - t) * 1000)
+            ranks.append(next((i for i, k in enumerate(ranked, 1) if k in rel), None))
+        lat.sort()
+        recall = [sum(1 for x in ranks if x and x <= k) / len(rows) for k in KS]
+        mrr = sum(1 / x for x in ranks if x) / len(rows)
+        print(f"{name:<10}" + "".join(f"{v:>7.2f}" for v in recall)
+              + f"{mrr:>7.2f}{pct(lat, .5):>8.0f}{pct(lat, .95):>8.0f}")
+        misses[name] = [r["q"] for r, x in zip(rows, ranks) if not x or x > max(KS)]
+
+    for name, qs in misses.items():
+        print(f"\n{name}: {len(qs)} miss(es) at k={max(KS)}" + "".join(f"\n  - {q}" for q in qs))
+
+
+if __name__ == "__main__":
+    main()

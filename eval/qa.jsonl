@@ -1,0 +1,56 @@
+{"q": "What Dice scores did the method achieve on the BraTS 2017 validation set?", "source": "1802.10508v1.pdf", "answer_contains": ["0.896"]}
+{"q": "What mean Dice scores were obtained on the BraTS 2017 test set?", "source": "1802.10508v1.pdf", "answer_contains": ["0.858"]}
+{"q": "How many HGG and LGG cases are in the BraTS 2017 training dataset?", "source": "1802.10508v1.pdf", "answer_contains": ["210 HGG and 75 LGG"]}
+{"q": "How many institutions did the MRI data come from?", "source": "1802.10508v1.pdf", "answer_contains": ["19 institutions"]}
+{"q": "What dropout probability is used in the context modules?", "source": "1802.10508v1.pdf", "answer_contains": ["pdrop = 0.3"]}
+{"q": "What patch size and batch size were used to train the network?", "source": "1802.10508v1.pdf", "answer_contains": ["batch size 2"]}
+{"q": "Which optimizer was used for training?", "source": "1802.10508v1.pdf", "answer_contains": ["adam optimizer"]}
+{"q": "For how many epochs was the network trained?", "source": "1802.10508v1.pdf", "answer_contains": ["total of 300 epochs"]}
+{"q": "How many trees does the random forest regressor have?", "source": "1802.10508v1.pdf", "answer_contains": ["1000 trees"]}
+{"q": "How many MLPs are in the survival prediction ensemble?", "source": "1802.10508v1.pdf", "answer_contains": ["15 MLPs"]}
+{"q": "How many radiomics features were extracted in total?", "source": "1802.10508v1.pdf", "answer_contains": ["total of 517 features"]}
+{"q": "What accuracy did survival prediction reach on the test set?", "source": "1802.10508v1.pdf", "answer_contains": ["52.6%"]}
+{"q": "What was the best root mean squared error in cross-validation for survival?", "source": "1802.10508v1.pdf", "answer_contains": ["335.08"]}
+{"q": "How long did training take per network?", "source": "1802.10508v1.pdf", "answer_contains": ["five days per network"]}
+{"q": "How much more background than enhancing tumor is there in the training data?", "source": "1802.10508v1.pdf", "answer_contains": ["166 times as much background"]}
+{"q": "Which normalization replaced batch normalization and why?", "source": "1802.10508v1.pdf", "answer_contains": ["instance normalization"]}
+{"q": "What is the main mode of error of the model?", "source": "1802.10508v1.pdf", "answer_contains": ["main mode of error"]}
+{"q": "Where is the method ranked on the BraTS 2015 leaderboard?", "source": "1802.10508v1.pdf", "answer_contains": ["ranked first in the BraTS 2015"]}
+{"q": "How many cases are in the BraTS 2017 validation dataset?", "source": "1802.10508v1.pdf", "answer_contains": ["46 cases"]}
+{"q": "Which feature set gave the best survival prediction result?", "source": "1802.10508v1.pdf", "answer_contains": ["only shape features"]}
+{"q": "How could the survival prediction be improved further?", "source": "1802.10508v1.pdf", "answer_contains": ["ventricles"]}
+{"q": "What Spearman correlation coefficient was achieved on the test set?", "source": "1802.10508v1.pdf", "answer_contains": ["0.496"]}
+{"q": "Which data augmentation techniques were applied?", "source": "1802.10508v1.pdf", "answer_contains": ["gamma correction"]}
+{"q": "What nonlinearity is used in the network?", "source": "1802.10508v1.pdf", "answer_contains": ["negative slope"]}
+{"q": "What is the amount paid?", "source": "receipt.pdf", "answer_contains": ["2997"]}
+{"q": "What is the order ID of the transaction?", "source": "receipt.pdf", "answer_contains": ["ONR2410011859200343"]}
+{"q": "Which mobile number was recharged?", "source": "receipt.pdf", "answer_contains": ["7507865808"]}
+{"q": "When was the payment made?", "source": "receipt.pdf", "answer_contains": ["01 Oct 2024"]}
+{"q": "What P50 time-to-first-audio did the voice agent achieve with cloud LLM APIs?", "source": "2603.05413v1.pdf", "answer_contains": ["947ms"]}
+{"q": "Which speech-to-text service is used for streaming transcription?", "source": "2603.05413v1.pdf", "answer_contains": ["deepgram nova-3"]}
+{"q": "Which ElevenLabs model is used for text-to-speech?", "source": "2603.05413v1.pdf", "answer_contains": ["eleven_turbo_v2_5"]}
+{"q": "How large are the audio chunks streamed to Deepgram?", "source": "2603.05413v1.pdf", "answer_contains": ["20ms chunks (640 bytes"]}
+{"q": "What P50 latency does Deepgram STT achieve from audio to final transcript?", "source": "2603.05413v1.pdf", "answer_contains": ["337-509ms"]}
+{"q": "What time to first token was measured for Qwen2.5-7B-Instruct served by vLLM?", "source": "2603.05413v1.pdf", "answer_contains": ["337ms p50"]}
+{"q": "What token throughput was measured for the vLLM-served model?", "source": "2603.05413v1.pdf", "answer_contains": ["17.5 tokens/second"]}
+{"q": "What is the average inter-token latency?", "source": "2603.05413v1.pdf", "answer_contains": ["34ms average"]}
+{"q": "What time to first byte does ElevenLabs TTS have?", "source": "2603.05413v1.pdf", "answer_contains": ["219-236ms"]}
+{"q": "What minimum sentence length does the sentence buffer enforce?", "source": "2603.05413v1.pdf", "answer_contains": ["minimum sentence length (10 characters)"]}
+{"q": "How large is the Silero VAD model?", "source": "2603.05413v1.pdf", "answer_contains": ["a 2mb model"]}
+{"q": "Which tools does the hospital receptionist agent have?", "source": "2603.05413v1.pdf", "answer_contains": ["check_availability"]}
+{"q": "At what real-time factor does the Qwen2.5-Omni Talker operate?", "source": "2603.05413v1.pdf", "answer_contains": ["0.5× realtime"]}
+{"q": "How long is the time-to-first-audio for Qwen2.5-Omni in batch mode?", "source": "2603.05413v1.pdf", "answer_contains": ["26.5s ttfa"]}
+{"q": "Which transformers version produces good audio with Qwen2.5-Omni?", "source": "2603.05413v1.pdf", "answer_contains": ["4.52.3"]}
+{"q": "Which vLLM version works reliably outside AWS?", "source": "2603.05413v1.pdf", "answer_contains": ["v0.8.5 works reliably"]}
+{"q": "What is the wrong method name people use for ElevenLabs streaming?", "source": "2603.05413v1.pdf", "answer_contains": ["convert_as_stream"]}
+{"q": "How many parameters does the Step-Audio model scale to?", "source": "2603.05413v1.pdf", "answer_contains": ["scales to 130b parameters"]}
+{"q": "Which Level 1 speech-to-speech model is full-duplex?", "source": "2603.05413v1.pdf", "answer_contains": ["full-duplex"]}
+{"q": "What speedup does Faster-Whisper provide over Whisper?", "source": "2603.05413v1.pdf", "answer_contains": ["4× speedup"]}
+{"q": "How many parameters does the Kokoro TTS model have?", "source": "2603.05413v1.pdf", "answer_contains": ["82m-parameter"]}
+{"q": "What word error rate does Fish Speech achieve?", "source": "2603.05413v1.pdf", "answer_contains": ["0.008 wer"]}
+{"q": "What does Pipecat's SentenceAggregator do?", "source": "2603.05413v1.pdf", "answer_contains": ["buffers streaming llm tokens"]}
+{"q": "How many chapters does the released tutorial have?", "source": "2603.05413v1.pdf", "answer_contains": ["9-chapter"]}
+{"q": "How many open-source speech-to-speech models does the survey identify?", "source": "2603.05413v1.pdf", "answer_contains": ["25+ open-source speech-to-speech models"]}
+{"q": "How much TTFA improvement does the cascaded approach give over native speech-to-speech?", "source": "2603.05413v1.pdf", "answer_contains": ["17× ttfa improvement"]}
+{"q": "What does the speech_final flag indicate?", "source": "2603.05413v1.pdf", "answer_contains": ["speech_final=true"]}
+{"q": "What problem occurs when a model is loaded across multiple GPUs?", "source": "2603.05413v1.pdf", "answer_contains": ["single gpu loading"]}
