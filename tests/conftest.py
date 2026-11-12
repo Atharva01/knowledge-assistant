@@ -59,6 +59,22 @@ def _tmp_db(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def tester(_tmp_db, monkeypatch):
+    """Every test is logged in as the user 'tester' unless it removes the override (tests/test_auth.py does)."""
+    from backend.auth import current_user, hash_password
+    from backend.main import app
+    from backend.models import User
+
+    monkeypatch.setenv("JWT_SECRET", "t" * 40)
+    with _tmp_db() as db:
+        user = User(username="tester", password_hash=hash_password("correct horse"))
+        db.add(user)
+        db.commit()
+    app.dependency_overrides[current_user] = lambda: user
+    return user
+
+
+@pytest.fixture(autouse=True)
 def _tmp_docs_dirs(tmp_path, monkeypatch):
     """Ingest copies PDFs and writes markdown; keep every test out of the real docs/ folders."""
     monkeypatch.setattr(settings, "RAW_DIR", tmp_path / "raw")

@@ -128,8 +128,25 @@ def test_summarizer_output_is_never_shown_and_history_survives_it(store, fake_re
         ("user", "q1"), ("assistant", "a1"), ("user", "q2"), ("assistant", "a2"), ("user", "q3"), ("assistant", "a3")]
 
 
-def test_old_thread_without_saved_transcript_falls_back_to_agent_memory(store, fake_rerank):
+def test_cannot_write_into_someone_elses_thread(store, fake_rerank, _tmp_db):
+    from backend.models import Thread, User
+    with _tmp_db() as db:
+        other = User(username="other", password_hash="x$y")
+        db.add(other)
+        db.flush()
+        db.add(Thread(id="theirs", user_id=other.id, title="theirs"))
+        db.commit()
+    install(ScriptedModel(replies=[AIMessage(content="never")]))
+    r = client.post("/chat", json=body("hi", thread="theirs"), headers={"accept": "text/event-stream"})
+    assert r.status_code == 404
+
+
+def test_old_thread_without_saved_transcript_falls_back_to_agent_memory(store, fake_rerank, _tmp_db, tester):
     import asyncio
+    from backend.models import Thread
+    with _tmp_db() as db:  # a conversation from before the transcript table: a thread row, no saved messages
+        db.add(Thread(id="legacy", user_id=tester.id, title="old question"))
+        db.commit()
     install(ScriptedModel(replies=[AIMessage(content="old answer")]))
     cfg = {"configurable": {"thread_id": "legacy"}}
     asyncio.run(app.state.chat_agent.graph.ainvoke({"messages": [("user", "old question")]}, cfg))
@@ -152,7 +169,9 @@ def test_migration_matches_the_models(tmp_path):
 
 def test_chat_page_is_served():
     r = client.get("/")
-    assert r.status_code == 200 and "text/html" in r.headers["content-type"] and 'fetch("/chat"' in r.text
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"] and 'authed("/chat"' in r.text
+    login = client.get("/login")  # public: it is where people without a token go
+    assert login.status_code == 200 and "/auth/login" in login.text
 
 
 def test_chat_without_agent_is_503():
