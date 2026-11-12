@@ -1,0 +1,43 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# embeddings
+EMBED_MODEL = "nomic-embed-text:v1.5"
+EMBED_NUM_CTX = 2048  # Ollama context for embedding; a CHUNK_SIZE chunk (~400 tokens) + prefix stays well under it
+
+# chunking / ingest (values measured in RETRIEVAL_EXPERIMENTS.md, Experiment 3)
+CHUNK_SIZE = 1500  # characters
+CHUNK_OVERLAP = 150
+MIN_CHUNK = 350  # characters; smaller chunks are merged into the previous one (orphans like 'Measured latency.')
+BATCH_SIZE = 32
+
+# retrieval (measured in RETRIEVAL_EXPERIMENTS.md, Experiments 2 and 4)
+RERANK_MODEL = "cross-encoder/ms-marco-TinyBERT-L2-v2"  # CPU profile; MiniLM-L6-v2 costs ~9x the latency for ~0.04 MRR
+CANDIDATES = 30  # dense top-n handed to the reranker
+TOP_K = 5  # chunks returned
+
+# storage
+RAW_DIR = ROOT / "docs" / "raw"  # every ingested PDF is kept here: the source of truth
+MARKDOWN_DIR = ROOT / "docs" / "processed"  # cleaned Docling markdown, one <pdf name>.md per document (read by the agent's tools)
+CHROMA_PATH = str(ROOT / "chroma_db")  # absolute, so it doesn't depend on the working directory
+COLLECTION = "docs"
+
+# agent tools
+TOOL_MAX_K = 8  # most passages one tool call may return
+TOOL_MAX_WINDOW = 3  # most neighbouring passages read on each side of a hit
+TOOL_RESULT_CHARS = 8000  # hard cap on one tool result, so a single call cannot flood the context
+TOOL_MAX_MATCHES = 20  # most matching lines grep_document returns
+TOOL_LINE_CHARS = 300  # longest matching line shown by grep_document
+
+# generation
+LLM_MODEL = "deepseek-v4-flash"  # reads DEEPSEEK_API_KEY from the environment
+LLM_TEMPERATURE = 0
+LLM_MAX_TOKENS = 2048  # the model spends part of this on hidden reasoning tokens
+
+AGENT_TOOL_CALLS = 4  # most tool calls the agent may make for one question; later calls get an error message and it must answer
+AGENT_SUMMARIZE_TOKENS = 30000  # conversation size that triggers summarising old turns (one tool-heavy turn alone is ~8k, so 8000 summarised almost every turn)
+AGENT_KEEP_MESSAGES = 8  # newest messages kept verbatim when summarising
+CHECKPOINT_DB = str(ROOT / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
+
+DB_URL = f"sqlite:///{ROOT / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
