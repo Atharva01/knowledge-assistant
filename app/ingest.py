@@ -1,0 +1,128 @@
+import hashlib
+import re
+import shutil
+import sys
+import unicodedata
+from pathlib import Path
+
+from langchain_core.documents import Document
+from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+
+from app import settings
+from app.vectorstore import get_vector_store
+
+SKIP_HEADINGS = {"references", "bibliography"}  # reference lists: high noise, low retrieval value
+HEADER_KEYS = ("h1", "h2", "h3")
+
+_by_header = MarkdownHeaderTextSplitter(
+    headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")], strip_headers=False
+)
+_by_size = RecursiveCharacterTextSplitter(
+    chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP
+)
+
+
+def fingerprint(path: Path) -> str:
+    # ponytail: hashes the file only, so changing chunk settings does not re-ingest; delete chroma_db/ and re-run
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()[:16]
+
+
+def already_ingested(doc_hash: str) -> bool:
+    """True only if ALL chunks of this document are stored (a crash mid-ingest must be retried)."""
+    rows = get_vector_store().get(where={"doc_hash": doc_hash}, include=["metadatas"])
+    return bool(rows["ids"]) and len(rows["ids"]) == rows["metadatas"][0]["n_chunks"]
+
+
+def store_raw(path: Path) -> Path:
+    """Keep a copy of the PDF under docs/raw (markdown and chunks are derived from it)."""
+    dest = settings.RAW_DIR / path.name
+    if dest.exists():
+        if not dest.samefile(path) and fingerprint(dest) != fingerprint(path):  # overwriting would corrupt the first document
+            raise FileExistsError(f"{dest.name} already exists in docs/raw with different content; rename the file")
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, dest)
+    return dest
+
+
+def markdown_path(source: str) -> Path:
+    """docs/processed/<pdf name without .pdf>.md; names are unique because docs/raw rejects clashes."""
+    return settings.MARKDOWN_DIR / f"{Path(source).stem}.md"
+
+
+def clean_markdown(md: str) -> str:
+    md = re.sub(r"<!--.*?-->", "", md, flags=re.S)  # Docling placeholders: images, undecoded formulas
+    return md.replace("\\_", "_")  # markdown export escapes underscores: eleven\_turbo\_v2\_5 -> eleven_turbo_v2_5
+
+
+def convert(path: Path) -> str:
+    """PDF -> cleaned markdown (the text that is both stored on disk and chunked)."""
+    from docling.document_converter import DocumentConverter  # lazy: importing it takes seconds, and tools only need markdown_path
+
+    return clean_markdown(DocumentConverter().convert(str(path)).document.export_to_markdown())
+
+
+def chunk(md: str) -> list[Document]:
+    """Markdown -> sections by heading -> size-capped chunks."""
+    chunks = [c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
+    merged: list[Document] = []
+    for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
+        if (merged and len(c.page_content) < settings.MIN_CHUNK
+                and len(merged[-1].page_content) + len(c.page_content) + 2 <= settings.CHUNK_SIZE):
+            merged[-1].page_content += "\n\n" + c.page_content  # ponytail: ignores heading boundaries; previous chunk's headings win
+        else:
+            merged.append(c)
+    return merged
+
+
+def serialize(chunks: list[Document], doc_hash: str, source: str) -> list[Document]:
+    docs = []
+    for i, c in enumerate(chunks):
+        headings = [c.metadata[k] for k in HEADER_KEYS if k in c.metadata]
+        if any(h.lower().lstrip("0123456789. ") in SKIP_HEADINGS for h in headings):
+            continue
+        text = unicodedata.normalize("NFKC", c.page_content).strip()  # NFKC: 'ﬁ' -> 'fi'
+        if not text:
+            continue
+        docs.append(Document(
+            id=f"{doc_hash}:{i}",  # deterministic: re-ingest overwrites instead of duplicating
+            page_content=text,
+            metadata={  # flat str/int only: Chroma rejects None and (older versions) lists
+                "doc_hash": doc_hash,
+                "source": source,
+                "headings": " > ".join(headings),
+                "chunk_index": i,
+            },
+        ))
+    for d in docs:
+        d.metadata["n_chunks"] = len(docs)  # lets already_ingested detect partial ingests
+    return docs
+
+
+def ingest(path: str | Path) -> int | None:
+    """Ingest one document. Returns the chunk count, or None if it was already ingested."""
+    path = store_raw(Path(path))
+    doc_hash = fingerprint(path)
+    done = already_ingested(doc_hash)
+    md_path = markdown_path(path.name)
+    if done and md_path.exists():
+        return None
+    md = convert(path)
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(md, encoding="utf-8")  # a crashed ingest is retried, which just overwrites it
+    if done:  # chunks are already stored: only the markdown file was missing (older ingests, or it was deleted)
+        return None
+    docs = serialize(chunk(md), doc_hash, path.name)
+    store = get_vector_store()
+    for i in range(0, len(docs), settings.BATCH_SIZE):  # embed + upsert per batch; a retry just overwrites
+        batch = docs[i : i + settings.BATCH_SIZE]
+        store.add_documents(batch, ids=[d.id for d in batch])
+    return len(docs)  # ponytail: 0 chunks stores nothing, so such a file is reconverted on every run
+
+
+if __name__ == "__main__":  # python -m app.ingest <file.pdf>
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
+        sys.exit("usage: python -m app.ingest <file.pdf>  (file must exist)")
+    n = ingest(sys.argv[1])
+    print("skipped (already ingested)" if n is None else f"ingested {n} chunks")
