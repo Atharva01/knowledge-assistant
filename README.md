@@ -9,14 +9,19 @@ An agent (LangChain + LangGraph) with read-only document tools sits on top and i
 uv sync
 ollama pull nomic-embed-text:v1.5          # embeddings
 echo DEEPSEEK_API_KEY=... > .env          # answers
+echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
 python -m app.ingest docs/raw/paper.pdf   # PDFs are copied to docs/raw, markdown goes to docs/processed
+python -m backend.create_user alice       # accounts are invite-only: you create them here (the first one adopts old conversations)
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
 ```
+
+Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API
 
 | Route | What |
 |---|---|
+| `POST /auth/login` | `{username, password}` returns a JWT (valid 12 hours); `GET /auth/me` returns the current user |
 | `POST /ask` | one-shot answer with sources (retrieve, then one LLM call) |
 | `POST /chat` | the agent, as AG-UI events (SSE). Body is the AG-UI `RunAgentInput` (`threadId`, `runId`, `messages`). Send only the new user message: the thread's history is kept server-side in `agent_state.db`. Reasoning events are filtered out |
 | `GET /` | the chat page (`backend/static/index.html`, talks to `/chat`) |
@@ -31,7 +36,7 @@ uvicorn backend.main:app                  # one worker only (models in memory, C
 |---|---|---|
 | `chroma_db/` | Chroma | chunks and embeddings |
 | `agent_state.db` | LangGraph | conversation messages per thread |
-| `app.db` | SQLAlchemy + Alembic | `threads`, `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) and `documents` tables |
+| `app.db` | SQLAlchemy + Alembic | `users`, `threads` (owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) and `documents` tables |
 
 `app.db` is created and migrated at server start. After changing `backend/models.py`:
 `alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).
