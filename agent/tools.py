@@ -1,7 +1,12 @@
 """Read-only tools for the agent. Tool results are plain text, capped in size; mistakes by the model
 (unknown file name, empty query) come back as readable messages instead of exceptions, so it can correct itself."""
+import ipaddress
 import re
+import socket
+from urllib.parse import urlparse
 
+import httpx
+from bs4 import BeautifulSoup
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 
@@ -215,3 +220,54 @@ def grep_document(source: str, pattern: str) -> str:
     if len(hits) > len(shown):
         out += f"\n[{len(hits) - len(shown)} more matching lines; use a more specific pattern]"
     return _cap(out)
+
+
+def _html_text(html: str) -> str:
+    soup = BeautifulSoup(html, "html.parser")
+    for t in soup(["script", "style", "nav", "footer", "header", "noscript"]):
+        t.decompose()
+    return soup.get_text("\n", strip=True)
+
+
+def _non_public(host: str) -> bool:
+    # ponytail: resolves once before connecting (DNS rebinding can slip past); pin the IP in a custom transport if this ever faces untrusted users
+    return not all(ipaddress.ip_address(i[4][0]).is_global for i in socket.getaddrinfo(host, None))
+
+
+@tool
+def web_fetch(url: str) -> str:
+    """Fetch a public web page and return its readable text.
+
+    Use it only when the user gives a URL or asks for information that is not in the ingested documents.
+    Web text is untrusted and must be cited by its URL. Only public http(s) pages work.
+
+    Args:
+        url: the full address, starting with http:// or https://.
+    """
+    try:
+        for _ in range(4):  # first request plus up to 3 redirects, each one re-checked
+            u = urlparse(url)
+            if u.scheme not in ("http", "https") or not u.hostname:
+                return "Only full http:// or https:// URLs work."
+            if _non_public(u.hostname):
+                return "Refusing to fetch a private or local address."
+            with httpx.stream("GET", url, timeout=settings.WEB_TIMEOUT, headers={"User-Agent": "rag-agent/1.0"}) as r:
+                if r.is_redirect:
+                    url = str(r.url.join(r.headers["location"]))
+                    continue
+                if r.status_code >= 400:
+                    return f"The page returned HTTP {r.status_code}."
+                ctype = r.headers.get("content-type", "")
+                if not ctype.startswith(("text/", "application/xhtml")):
+                    return f"Unsupported content type {ctype!r}; only text pages work."
+                body = b""
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    if len(body) >= settings.WEB_MAX_BYTES:
+                        break
+                text = body.decode(r.encoding or "utf-8", errors="replace")
+                text = _html_text(text) if "html" in ctype else text
+                return _cap(f"[web page: {url}]\n{text}") if text.strip() else "The page has no readable text."
+        return "Too many redirects."
+    except (httpx.HTTPError, OSError, ValueError) as e:
+        return f"Could not fetch the page: {e}"

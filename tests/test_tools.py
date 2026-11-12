@@ -203,3 +203,16 @@ def test_outline_is_capped(store, monkeypatch):
     add(store, "a.pdf", 0, "x")
     write_markdown("a.pdf", "".join(f"## Section {i}\n\n" for i in range(50)))
     assert outline(source="a.pdf").endswith("[truncated]")
+
+
+def test_web_fetch_refuses_local_and_bad_urls():
+    fetch = lambda u: tools.web_fetch.invoke({"url": u})
+    assert "private or local" in fetch("http://127.0.0.1:8000/x")
+    assert "private or local" in fetch("http://localhost/")
+    assert "Only full http" in fetch("file:///etc/passwd")
+    assert "Only full http" in fetch("not a url")
+
+
+def test_html_text_drops_scripts_and_nav():
+    out = tools._html_text("<html><nav>menu</nav><script>evil()</script><body><h1>Title</h1><p>Body text</p></body></html>")
+    assert out == "Title\nBody text"

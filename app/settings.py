@@ -29,6 +29,8 @@ TOOL_MAX_WINDOW = 3  # most neighbouring passages read on each side of a hit
 TOOL_RESULT_CHARS = 8000  # hard cap on one tool result, so a single call cannot flood the context
 TOOL_MAX_MATCHES = 20  # most matching lines grep_document returns
 TOOL_LINE_CHARS = 300  # longest matching line shown by grep_document
+WEB_TIMEOUT = 10.0  # seconds per web_fetch request
+WEB_MAX_BYTES = 1_000_000  # most bytes read from one web page
 
 # generation
 LLM_MODEL = "deepseek-v4-flash"  # reads DEEPSEEK_API_KEY from the environment
