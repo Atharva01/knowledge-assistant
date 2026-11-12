@@ -1,0 +1,52 @@
+# rag-one-shot
+
+Local RAG over research PDFs: Docling -> markdown -> chunks -> Ollama embeddings -> Chroma -> rerank -> DeepSeek.
+An agent (LangChain + LangGraph) with read-only document tools sits on top and is served over AG-UI.
+
+## Run
+
+```
+uv sync
+ollama pull nomic-embed-text:v1.5          # embeddings
+echo DEEPSEEK_API_KEY=... > .env          # answers
+python -m app.ingest docs/raw/paper.pdf   # PDFs are copied to docs/raw, markdown goes to docs/processed
+uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
+```
+
+## API
+
+| Route | What |
+|---|---|
+| `POST /ask` | one-shot answer with sources (retrieve, then one LLM call) |
+| `POST /chat` | the agent, as AG-UI events (SSE). Body is the AG-UI `RunAgentInput` (`threadId`, `runId`, `messages`). Send only the new user message: the thread's history is kept server-side in `agent_state.db`. Reasoning events are filtered out |
+| `GET /` | the chat page (`backend/static/index.html`, talks to `/chat`) |
+| `GET /threads` | conversations seen so far, newest first |
+| `GET /threads/{id}/messages` | the saved transcript (questions and answers as the person saw them) |
+| `GET/POST/DELETE /documents` | list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
+| `GET /health` | liveness |
+
+## Databases
+
+| File | Owner | Holds |
+|---|---|---|
+| `chroma_db/` | Chroma | chunks and embeddings |
+| `agent_state.db` | LangGraph | conversation messages per thread |
+| `app.db` | SQLAlchemy + Alembic | `threads`, `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) and `documents` tables |
+
+`app.db` is created and migrated at server start. After changing `backend/models.py`:
+`alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).
+
+## Agent tools (`agent/tools.py`, all read-only)
+
+`search_documents`, `read_neighbors`, `get_outline`, `list_documents`, `read_section`, `grep_document`.
+
+## Tests and evals
+
+```
+pytest                       # offline unit tests
+pytest -m integration        # real Ollama / DeepSeek
+python -m eval.run           # retrieval: recall, MRR, latency
+python -m eval.agent_run     # answers: agent vs one-shot (calls DeepSeek)
+```
+
+Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
