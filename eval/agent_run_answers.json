@@ -1,0 +1,564 @@
+[
+ {
+  "q": "What Dice scores did the method achieve on the BraTS 2017 validation set?",
+  "want": [
+   "0.896"
+  ],
+  "oneshot": "On the BraTS 2017 validation set, the method achieved Dice scores of **0.896 for whole tumor, 0.797 for tumor core, and 0.732 for enhancing tumor** [4][5].",
+  "agent": "The method achieved the following Dice scores on the BraTS 2017 validation set (paper.pdf = 1802.10508v1.pdf):\n\n| Region | Dice (BraTS 2017 Val) |\n|---|---|\n| Whole tumor | 0.896 |\n| Tumor core | 0.797 |\n| Enhancing tumor | 0.732 |\n\nThese figures are reported in Table 2 and in the text: \"Quantitatively, we achieve Dice scores of 0.896, 0.797 and 0.732 for whole, core and enhancing, respectively, on the BraTS 2017 validation set\" (1802.10508v1.pdf, 3.1 Segmentation). The authors note this placed them among the best-performing methods on the online validation leaderboard, and that these scores are comparable to the training-set scores (0.895, 0.828, 0.707), which they take as evidence of no overfitting.\n\nFor comparison, the same method's BraTS 2017 test-set scores were lower: 0.858 (whole), 0.775 (core) and 0.647 (enhancing) (1802.10508v1.pdf, 3.1 Segmentation, Table 3; also summarized in the abstract).",
+  "tools": []
+ },
+ {
+  "q": "What mean Dice scores were obtained on the BraTS 2017 test set?",
+  "want": [
+   "0.858"
+  ],
+  "oneshot": "The mean Dice scores on the BraTS 2017 test set were 0.858 for whole tumor, 0.775 for tumor core, and 0.647 for enhancing tumor [1][2].",
+  "agent": "On the BraTS 2017 test set, the reported mean Dice scores were **(paper.pdf, 3.1 Segmentation, Table 3)**:\n\n| Region | Mean Dice |\n|---|---|\n| Whole tumor | 0.858 |\n| Tumor core | 0.775 |\n| Enhancing tumor | 0.647 |\n\nThese are the scores computed by the challenge organizers from the authors' submitted segmentations (1802.10508v1.pdf, 3.1 Segmentation, Table 3). The authors note these are lower than their training/validation results, and they hypothesize the test set contained a significant number of very difficult cases, given the much higher median values (0.910 whole, 0.886 core, 0.795 enhancing). They also flag uncertainty about how cases with no enhancing tumor in the ground truth are aggregated into the mean, since their Dice score is zero by definition (same section). The same test-set figures are repeated in the Discussion (1802.10508v1.pdf, 4 Discussion) and the Abstract.",
+  "tools": []
+ },
+ {
+  "q": "How many HGG and LGG cases are in the BraTS 2017 training dataset?",
+  "want": [
+   "210 HGG and 75 LGG"
+  ],
+  "oneshot": "The BraTS 2017 training dataset consists of **210 HGG and 75 LGG cases** [1].",
+  "agent": "The BraTS 2017 training dataset consists of **210 HGG (high grade glioblastoma) and 75 LGG (low grade glioma) cases** — 285 cases in total (1802.10508v1.pdf, 1 Introduction).",
+  "tools": []
+ },
+ {
+  "q": "How many institutions did the MRI data come from?",
+  "want": [
+   "19 institutions"
+  ],
+  "oneshot": "The MRI data came from 19 institutions [1].",
+  "agent": "The MRI data came from **19 institutions**, acquired with different protocols, magnetic field strengths, and scanners (1802.10508v1.pdf, 1 Introduction).",
+  "tools": []
+ },
+ {
+  "q": "What dropout probability is used in the context modules?",
+  "want": [
+   "pdrop = 0.3"
+  ],
+  "oneshot": "The context modules use a dropout probability of \\(p_{\\text{drop}} = 0.3\\) [1].",
+  "agent": "The context modules use a dropout probability of **0.3** (p_drop = 0.3). Each context module is a pre-activation residual block with two 3×3×3 convolutional layers and a dropout layer with p_drop = 0.3 between them (1802.10508v1.pdf, 2.1 Segmentation).\n\nFor contrast, the paper's survival-prediction MLP ensemble uses a different dropout rate, p_drop = 0.5 (1802.10508v1.pdf, 2.2 Survival Prediction).",
+  "tools": []
+ },
+ {
+  "q": "What patch size and batch size were used to train the network?",
+  "want": [
+   "batch size 2"
+  ],
+  "oneshot": "The network was trained with randomly sampled patches of size **128×128×128 voxels** and a **batch size of 2** [1].",
+  "agent": "The network was trained with randomly sampled patches of size **128×128×128 voxels** and a **batch size of 2**. An epoch was defined as 100 such batches, for 300 epochs total (1802.10508v1.pdf, 2.1 Segmentation).\n\nThe Discussion notes this was a deliberate strength of the design: careful architecture optimization let them train with large 128×128×128 patches and batch size 2 with 16 filters at full resolution, \"significantly more than in [9]\" (1802.10508v1.pdf, 4 Discussion).",
+  "tools": []
+ },
+ {
+  "q": "Which optimizer was used for training?",
+  "want": [
+   "adam optimizer"
+  ],
+  "oneshot": "The adam optimizer was used for training [1].",
+  "agent": "The training used the **Adam optimizer** (1802.10508v1.pdf, 2.1 Segmentation — \"Training Procedure\").\n\nDetails given there: randomly sampled patches of 128×128×128 voxels, batch size 2, epochs = 100 batches, 300 epochs total, initial learning rate lr_init = 5·10⁻⁴ with schedule lr_init · 0.985^epoch, and L2 weight decay of 10⁻⁵.\n\nNote: the survival-prediction branch of the same paper (2.2 Survival Prediction) describes a random forest regressor and an MLP ensemble trained with a mean-squared-error loss, but no optimizer is named for it. The other ingested document (the zero-shot/few-shot review) does not discuss training optimizers — \"Adam\" there appears only in author names of cited references.",
+  "tools": [
+   "grep_document",
+   "grep_document"
+  ]
+ },
+ {
+  "q": "For how many epochs was the network trained?",
+  "want": [
+   "total of 300 epochs"
+  ],
+  "oneshot": "The network was trained for a total of 300 epochs [1].",
+  "agent": "The network was trained for a total of **300 epochs** (1802.10508v1.pdf, 2.1 Segmentation — Training Procedure). In that setup, an epoch is defined as an iteration over 100 batches, with patches of 128×128×128 voxels and a batch size of 2, using the Adam optimizer and an initial learning rate of 5·10⁻⁴ with a schedule of lr_init · 0.985^epoch.",
+  "tools": []
+ },
+ {
+  "q": "How many trees does the random forest regressor have?",
+  "want": [
+   "1000 trees"
+  ],
+  "oneshot": "The random forest regressor has 1000 trees [1].",
+  "agent": "The random forest regressor uses **1000 trees**, with mean squared error as the split criterion (1802.10508v1.pdf, 2.2 Survival Prediction).",
+  "tools": []
+ },
+ {
+  "q": "How many MLPs are in the survival prediction ensemble?",
+  "want": [
+   "15 MLPs"
+  ],
+  "oneshot": "The survival prediction ensemble consists of 15 MLPs [2].",
+  "agent": "The survival prediction ensemble contains **15 MLPs** — each with 3 hidden layers and 64 units per layer, trained with a mean squared error loss (1802.10508v1.pdf, 2.2 Survival Prediction). Their averaged output is then combined with the random forest regressor's prediction to form the final result.",
+  "tools": []
+ },
+ {
+  "q": "How many radiomics features were extracted in total?",
+  "want": [
+   "total of 517 features"
+  ],
+  "oneshot": "A total of **517 radiomics features** were extracted [3]. (Passage [1] separately mentions a scenario with “518 features,” but the extraction total stated in [3] is 517.)",
+  "agent": "The paper states both figures, in the same section:\n\n- In Section 2.2, after describing the shape (13), first-order (19) and GLCM (28) features computed per region and modality: \"we extracted a total of **517 features**\" (1802.10508v1.pdf, 2.2 Survival Prediction).\n- In the following paragraph, describing the regression setup: \"(**518 features**, 163 training cases)\" (1802.10508v1.pdf, 2.2 Survival Prediction).\n\nThe likely explanation for the off-by-one is the patient age, which was the only non-image input provided for the survival sub-challenge; the paper does not explicitly state this, so the two numbers are reported as given — 517 image features, 518 features used by the regressor.",
+  "tools": [
+   "grep_document",
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "What accuracy did survival prediction reach on the test set?",
+  "want": [
+   "52.6%"
+  ],
+  "oneshot": "Survival prediction reached an accuracy of 52.6% on the test set [1].",
+  "agent": "**52.6%** on the test set (with a Spearman correlation coefficient of 0.496 and an RMSE of 457.83, MSE 209607).\n\nBy comparison, the best five-fold cross-validation result on the 163 training cases was an RMSE of 335.08 with a mean absolute error of 232.76, obtained by averaging an MLP ensemble with a random forest regressor using only shape features plus patient age (1802.10508v1.pdf, 3.2 Survival Prediction; same figures restated in 4 Discussion).",
+  "tools": []
+ },
+ {
+  "q": "What was the best root mean squared error in cross-validation for survival?",
+  "want": [
+   "335.08"
+  ],
+  "oneshot": "The best root mean squared error in five-fold cross-validation was **335.08** [1][2][4].",
+  "agent": "The best cross-validation root mean squared error for the survival prediction subchallenge was **335.08** (with a mean absolute error of 232.76), obtained in a five-fold cross-validation on the 163 training cases.\n\nThis result came from the combined ensemble — averaging the random forest regressor's output with the MLP ensemble's — using only shape-based features plus the patient's age (1802.10508v1.pdf, 3.2 Survival Prediction; also Table 4 in 3.1 Segmentation, \"shape, age (66)\" row for \"Our Segmentation – combined\"). On the held-out test set the RMSE was higher, 457.83 (MSE 209607), with 52.6% accuracy and a Spearman correlation of 0.496 (1802.10508v1.pdf, 4 Discussion).",
+  "tools": []
+ },
+ {
+  "q": "How long did training take per network?",
+  "want": [
+   "five days per network"
+  ],
+  "oneshot": "Training took about five days per network [1].",
+  "agent": "Training took about **five days per network** (1802.10508v1.pdf, 4 Discussion). This refers to the U-Net–inspired segmentation networks trained from scratch for the BraTS 2017 challenge; the authors note they were limited in how many architectural variants and augmentation methods they could explore because of this time cost.",
+  "tools": []
+ },
+ {
+  "q": "How much more background than enhancing tumor is there in the training data?",
+  "want": [
+   "166 times as much background"
+  ],
+  "oneshot": "There is 166 times as much background as enhancing tumor in the BraTS 2017 training data [4].",
+  "agent": "The paper reports that in the BraTS 2017 training data there is **166 times as much background (label 0) as there is enhancing tumor (label 4)** (1802.10508v1.pdf, 2.1 Segmentation). This class imbalance motivated their use of a differentiable multiclass Dice loss rather than conventional categorical cross-entropy.",
+  "tools": []
+ },
+ {
+  "q": "Which normalization replaced batch normalization and why?",
+  "want": [
+   "instance normalization"
+  ],
+  "oneshot": "Instance normalization replaced batch normalization because the stochasticity induced by small batch sizes may destabilize batch normalization [1].",
+  "agent": "**Instance normalization** replaced batch normalization (1802.10508v1.pdf, 2.1 Segmentation).\n\nThe paper's stated reason: the authors \"found that the stochasticity induced by our small batch sizes may destabilize batch normalization.\" Their training uses random 128×128×128 voxel patches with a batch size of only 2, which motivates the switch (1802.10508v1.pdf, 2.1 Segmentation).\n\nThat same section also notes they use leaky ReLU nonlinearities (negative slope 10⁻²) in all feature-map convolutions alongside this change.",
+  "tools": []
+ },
+ {
+  "q": "What is the main mode of error of the model?",
+  "want": [
+   "main mode of error"
+  ],
+  "oneshot": "The most prominent mode of error for the tumor core is the non-enhancing tumor region [3].",
+  "agent": "**Short answer:** In the BraTS paper, the model's main error mode is the **non-enhancing tumor region of the tumor core** — the network often places this label incorrectly.\n\nDetails (1802.10508v1.pdf, 3.1 Segmentation):\n- Figure 3 caption: \"The most prominent mode of error for the tumor core is the non enhancing tumor region\" (3802.10508v1.pdf, 3.1 Segmentation).\n- The explanation given in the text: \"Figure 3 demonstrates the main mode of error of our model. The former non-enhancing tumor label, which was integrated into the necrosis label for the BraTS 2017 challenge, is often not well defined in the training data. As a result, our algorithm learns where to predict this label from the context rather than based on image evidence and seems to sometimes guess where to place it\" (1802.10508v1.pdf, 3.1 Segmentation).\n- By contrast, other regions were segmented well — large necrotic cores, scattered fine-grained necrotic regions, and thin enhancing rims were captured with voxel-level accuracy (same section).\n\nThe Discussion (4 Discussion) does not name an error mode; it only reports test scores (Dice 0.858 whole tumor, 0.775 tumor core, 0.647 enhancing tumor) and suggests improvements such as larger batch sizes, more filters and better architecture search.\n\nNote: if you meant a different paper, tell me which one — the zero-shot/few-shot medical review also discusses CLIP/LiT failure modes (noisy and ambiguous text prompts, WordNet class-name ambiguity, poorly calibrated confidence scores), but that is described as an analysis of failure cases rather than \"the main mode of error.\"",
+  "tools": [
+   "read_neighbors",
+   "grep_document",
+   "read_section",
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "Where is the method ranked on the BraTS 2015 leaderboard?",
+  "want": [
+   "ranked first in the BraTS 2015"
+  ],
+  "oneshot": "The method is ranked **first** on the BraTS 2015 test set online leaderboard [1].",
+  "agent": "The paper reports that its method is ranked **first** on the BraTS 2015 test set online leaderboard: \"Our method compares favorably to other state of the art neural networks and is currently ranked first in the BraTS 2015 test set online leaderboard\" (1802.10508v1.pdf, 3.1 Segmentation).",
+  "tools": []
+ },
+ {
+  "q": "How many cases are in the BraTS 2017 validation dataset?",
+  "want": [
+   "46 cases"
+  ],
+  "oneshot": "The BraTS 2017 validation dataset contains 46 cases [2].",
+  "agent": "The BraTS 2017 validation dataset contains **46 cases** (1802.10508v1.pdf, Table 2 caption in 3.1 Segmentation): \"Val: Result on the validation dataset using the five models from the training cross-validation as an ensemble (46 cases).\"",
+  "tools": [
+   "grep_document"
+  ]
+ },
+ {
+  "q": "Which feature set gave the best survival prediction result?",
+  "want": [
+   "only shape features"
+  ],
+  "oneshot": "The best survival prediction result came from using **only shape features plus the patient’s age**. This combined setup achieved the best root mean squared error of **335.08** in five-fold cross-validation [1][3][4].",
+  "agent": "**The best feature set was shape features plus patient age (66 features in total)** — and that result came from averaging the random forest regressor and the MLP ensemble outputs (the \"combined\" prediction) on the authors' own segmentations.\n\nDetails from the paper (1802.10508v1.pdf, 3.2 Survival Prediction / Table 4):\n\n- Comparing feature sets in 5-fold cross-validation on the 163 training cases, \"the overall best results were obtained by averaging the MLP ensemble output with the one from the random forest regressor (column combined) and using only shape features and the age of a patient.\"\n- That configuration gave the best cross-validation score: **RMSE 335.08, MAE 232.76** using their own segmentations (the ground-truth variant of the same feature set scored 339.61).\n- The next row in Table 4, `glcm, age (225)` features, was clearly worse (e.g. 357.41 for RFR+MLP combined on their segmentations), consistent with the note that the MLP ensemble becomes less stable as the number of features grows.\n- On the test set this approach obtained RMSE 457.83 (MSE 209607), accuracy 52.6% and Spearman correlation 0.496 (1802.10508v1.pdf, 3.2 Survival Prediction; 4 Discussion).\n\nThe authors also note the random forest's performance was \"almost identical between ground truth and our segmentations,\" while the MLP ensemble did better on their own segmentations (1802.10508v1.pdf, 3.2 Survival Prediction).",
+  "tools": []
+ },
+ {
+  "q": "How could the survival prediction be improved further?",
+  "want": [
+   "ventricles"
+  ],
+  "oneshot": "Survival prediction could be improved by considering the tumor’s position relative to other brain structures, such as the ventricles, optic nerve fibers, or other important fiber tracts, and by replacing group-based manual feature selection with a proper feature selection algorithm such as forward/backward selection or a feature-filter-based approach [1].",
+  "agent": "According to the paper's Discussion, the authors identify two concrete ways to improve their survival prediction (1802.10508v1.pdf, 4 Discussion):\n\n1. **Add spatial/location information** — incorporate the position of the tumor relative to other brain structures, such as the ventricles, optical nerve fibers or other important fibre tracts.\n2. **Replace the manual feature selection** — their group-based manual feature selection should be swapped for a proper feature selection algorithm, such as forward/backward selection or a feature-filter-based approach.\n\nContext for why this matters: their best result came from averaging a random forest regressor with an MLP ensemble using only shape features plus patient age, reaching RMSE 335.08 (MAE 232.76) in 5-fold cross-validation on the training set and RMSE 457.83 on the test set (1802.10508v1.pdf, 3.2 Survival Prediction; 4 Discussion). The paper also notes the task is hard because treatment information is absent and the dataset is small (1802.10508v1.pdf, 2.2 Survival Prediction).",
+  "tools": [
+   "read_section"
+  ]
+ },
+ {
+  "q": "What Spearman correlation coefficient was achieved on the test set?",
+  "want": [
+   "0.496"
+  ],
+  "oneshot": "The Spearman correlation coefficient achieved on the test set was **0.496** [1].",
+  "agent": "The Spearman correlation coefficient obtained on the test set was **0.496**.\n\nThis is reported for the survival prediction task, alongside a test-set RMSE of 457.83 (MSE 209,607) and an accuracy of 52.6%; the best cross-validation result on the training set was an RMSE of 335.08 (MAE 232.76) (1802.10508v1.pdf, 3.2 Survival Prediction; also restated in 4 Discussion).",
+  "tools": []
+ },
+ {
+  "q": "Which data augmentation techniques were applied?",
+  "want": [
+   "gamma correction"
+  ],
+  "oneshot": "The data augmentation techniques applied were random rotations, random scaling, random elastic deformations, gamma correction augmentation, and mirroring [2]. Test-time data augmentation was also used by mirroring the images and averaging the softmax outputs over several dropout samples [2].",
+  "agent": "The clearest list appears in the brain-tumour segmentation paper (1802.10508v1.pdf, 2.1 Segmentation). There, augmentation is used specifically to prevent overfitting when training large networks on limited data, with \"aggressive\" parameters that are attenuated over training. The techniques applied on the fly were:\n\n- Random rotations\n- Random scaling\n- Random elastic deformations\n- Gamma correction augmentation\n- Mirroring\n(1802.10508v1.pdf, 2.1 Segmentation)\n\nIn addition, test-time data augmentation is used: the images are mirrored and the softmax outputs averaged over several dropout samples (1802.10508v1.pdf, 2.1 Segmentation). The paper also stresses that the fully convolutional design lets a whole patient be segmented at once rather than in tiles.\n\nIf you meant a different document: the review paper (Review of Zero-Shot and Few-Shot AI Algorithms in The Medical.pdf) does not list a comparable set of augmentation techniques — it only mentions positive phrase augmentation (PPA) using WordNet for image–language/object detection tasks (2.3 Regular Object detection) and the use of image augmentations as a consistency signal for confidence estimation (2.1 Zero-shot learning (ZSL)). Let me know if you want me to focus on that one instead.",
+  "tools": [
+   "grep_document",
+   "list_documents",
+   "grep_document"
+  ]
+ },
+ {
+  "q": "What nonlinearity is used in the network?",
+  "want": [
+   "negative slope"
+  ],
+  "oneshot": "The network uses leaky ReLU nonlinearities with a negative slope of \\(10^{-2}\\) for all feature-map computing convolutions [2].",
+  "agent": "**Leaky ReLU**, with a negative slope of 10⁻².\n\nAccording to the paper, this is applied for all feature-map-computing convolutions throughout the network: \"Throughout the network we use leaky ReLU nonlinearities with a negative slope of 10-2 for all feature map computing convolutions\" (1802.10508v1.pdf, 2.1 Segmentation).\n\nNote this refers to the U-Net-based BraTS 2017 segmentation network in 1802.10508v1.pdf — if you meant a different document in the corpus, let me know and I'll check it.",
+  "tools": []
+ },
+ {
+  "q": "What is the amount paid?",
+  "want": [
+   "2997"
+  ],
+  "oneshot": "The amount paid is **Rs. 2997** [1].",
+  "agent": "The amount paid was **Rs. 2997** (receipt.pdf, Online Payment Receipt). The same receipt records the payment as a recharge for mobile number 7507865808 on 01 Oct 2024 at 18:59 PM, with Order ID ONR2410011859200343.",
+  "tools": []
+ },
+ {
+  "q": "What is the order ID of the transaction?",
+  "want": [
+   "ONR2410011859200343"
+  ],
+  "oneshot": "The order ID is **ONR2410011859200343** [1].",
+  "agent": "The order ID is **ONR2410011859200343** (receipt.pdf, Online Payment Receipt).\n\nFor context, the receipt's other details are: mobile number 7507865808, recharge amount Rs. 2997, payment date/time 01 Oct 2024 | 18:59 PM, and recharge description \"NA\".",
+  "tools": [
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "Which mobile number was recharged?",
+  "want": [
+   "7507865808"
+  ],
+  "oneshot": "The mobile number recharged was **7507865808** [1].",
+  "agent": "The mobile number recharged was **7507865808** (receipt.pdf, Online Payment Receipt). The same receipt records the amount as Rs. 2997, dated 01 Oct 2024 at 18:59, with Order ID ONR2410011859200343.",
+  "tools": []
+ },
+ {
+  "q": "When was the payment made?",
+  "want": [
+   "01 Oct 2024"
+  ],
+  "oneshot": "The payment was made on **01 Oct 2024 at 18:59 PM** [1].",
+  "agent": "The payment was made on **01 October 2024 at 18:59 (6:59 PM)**, per the \"Payment Date & Time\" field (receipt.pdf, Online Payment Receipt).\n\nThe receipt's other details list the mobile number as 7507865808, the recharge amount as Rs. 2997, and the order ID as ONR2410011859200343.",
+  "tools": [
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "What P50 time-to-first-audio did the voice agent achieve with cloud LLM APIs?",
+  "want": [
+   "947ms"
+  ],
+  "oneshot": "The voice agent achieved a measured P50 time-to-first-audio of **947ms** (with a best case of 729ms) using cloud LLM APIs [1].",
+  "agent": "**947 ms** — the measured P50 time-to-first-audio was 947 ms with cloud LLM APIs, with a best case of 729 ms; comparable latency was observed with a self-hosted vLLM deployment on an NVIDIA A10G GPU (2603.05413v1.pdf, Abstract).\n\nThe paper attributes this to the cascaded streaming pipeline (STT → LLM → TTS) rather than any single fast model: Deepgram streaming STT (~337 ms), vLLM-served LLM (~337 ms TTFT), and ElevenLabs streaming TTS (~220 ms TTFB) combine to give the 729 ms best case (2603.05413v1.pdf, 11. Conclusion).",
+  "tools": []
+ },
+ {
+  "q": "Which speech-to-text service is used for streaming transcription?",
+  "want": [
+   "deepgram nova-3"
+  ],
+  "oneshot": "Deepgram Nova-3 is used for streaming speech-to-text [1].",
+  "agent": "**Deepgram Nova-3** — it's used for streaming speech-to-text, connected via a persistent WebSocket; audio streams in 20 ms chunks (640 bytes of PCM int16 at 16 kHz), and only final transcripts (`is_final=True`) are forwarded to the LLM (2603.05413v1.pdf, 4.2 Component 1: Streaming STT (Deepgram)).\n\nThe paper reports a P50 latency of 337–509 ms from audio to final transcript, with a minimum of 184 ms (same section). It's also flagged in the survey as being optimized for streaming, with roughly 100–300 ms latency (2603.05413v1.pdf, 10 Related Work).",
+  "tools": []
+ },
+ {
+  "q": "Which ElevenLabs model is used for text-to-speech?",
+  "want": [
+   "eleven_turbo_v2_5"
+  ],
+  "oneshot": "The passages do not specify a particular ElevenLabs model. They only state that the system uses ElevenLabs for streaming TTS: \"ElevenLabs (streaming TTS)\" [4], and that \"ElevenLabs [6] leads in quality with streaming support (∼200ms TTFB)\" [3]. No model name is given, so I don't know which specific ElevenLabs model is used.",
+  "agent": "The `eleven_turbo_v2_5` model.\n\n> \"We use ElevenLabs [6] for text-to-speech with the eleven_turbo_v2_5 model. The `stream()` method returns audio chunks as they are generated, rather than waiting for full synthesis.\" (2603.05413v1.pdf, 4.4 Component 3: Streaming TTS (ElevenLabs))\n\nIn that section the paper also reports its measured latency for this model: TTFB of 219–236 ms at P50 and a real-time factor of 0.05–0.10× (10–20× faster than realtime). Section 8 notes ElevenLabs TTS is the most consistent component in the pipeline (~220 ms, <20% variance).",
+  "tools": [
+   "grep_document",
+   "search_documents"
+  ]
+ },
+ {
+  "q": "How large are the audio chunks streamed to Deepgram?",
+  "want": [
+   "20ms chunks (640 bytes"
+  ],
+  "oneshot": "Audio is streamed to Deepgram in **20 ms chunks of 640 bytes** (PCM int16 at 16 kHz) [1].",
+  "agent": "Audio is streamed to Deepgram in **20 ms chunks**, each **640 bytes of PCM int16 audio at 16 kHz** (2603.05413v1.pdf, 4.2. Component 1: Streaming STT (Deepgram)).\n\nThe same 20 ms / 640-byte format is used in the client→server WebSocket binary frames (PCM int16, 16 kHz, mono), and the browser AudioWorklet buffers mic audio into 20 ms chunks (2603.05413v1.pdf, 6.1 Protocol Design and 6.2 Web Client). Note that the Silero VAD, by contrast, processes 32 ms audio chunks (2603.05413v1.pdf, 5. Voice Activity Detection and Turn-Taking).",
+  "tools": [
+   "grep_document",
+   "search_documents"
+  ]
+ },
+ {
+  "q": "What P50 latency does Deepgram STT achieve from audio to final transcript?",
+  "want": [
+   "337-509ms"
+  ],
+  "oneshot": "Deepgram STT achieves a P50 latency of **337–509 ms** from audio to final transcript, with a minimum of 184 ms [1].",
+  "agent": "Deepgram STT achieves a **P50 latency of 337–509 ms** from audio to final transcript, with a minimum of 184 ms (2603.05413v1.pdf, 4.2 Component 1: Streaming STT (Deepgram)).\n\nFor context, the conclusion cites the ~337 ms figure as the STT component of a measured 729 ms best-case TTFA (2603.05413v1.pdf, 11 Conclusion).",
+  "tools": []
+ },
+ {
+  "q": "What time to first token was measured for Qwen2.5-7B-Instruct served by vLLM?",
+  "want": [
+   "337ms p50"
+  ],
+  "oneshot": "The conclusion reports a vLLM time-to-first-token of approximately **337ms** (\"vLLM (∼337ms TTFT)\") as part of the best-case 729ms TTFA breakdown [5]. Passage [2] also identifies the self-hosted vLLM setup as \"Qwen2.5-7B-Instruct on A10G\" [2], and the abstract notes \"comparable latency with self-hosted vLLM on NVIDIA A10G GPU\" [1]. However, no passage explicitly labels the ~337ms TTFT figure as being measured specifically for Qwen2.5-7B-Instruct; the table in [2] lists separate LLM TTFT values (457, 622, 278, 784) that are not clearly attributed to the vLLM configuration.",
+  "agent": "**337 ms P50** for Qwen2.5-7B-Instruct served by vLLM 0.8.5 on an NVIDIA A10G.\n\nDetails reported (2603.05413v1.pdf, 4.3 Component 2: Streaming LLM (vLLM)):\n- TTFT: 337 ms P50 (318 ms min, after warmup)\n- Token throughput: 17.5 tokens/second\n- Inter-token latency: 34 ms average\n\nIn the full-pipeline benchmark table, the self-hosted vLLM row gives LLM TTFT of 337 ms P50 / 1141 ms mean / 318 ms min / 4327 ms max, where the mean and max are inflated by cold-start on the first request — warm P50 is 337 ms (2603.05413v1.pdf, Table 3, §7 Enterprise Agent with Function Calling). This compares with 457 ms P50 TTFT for the cloud GPT-4.1-mini API in the same table.",
+  "tools": [
+   "grep_document",
+   "search_documents",
+   "read_section"
+  ]
+ },
+ {
+  "q": "What token throughput was measured for the vLLM-served model?",
+  "want": [
+   "17.5 tokens/second"
+  ],
+  "oneshot": "The measured token throughput was 17.5 tokens/second [1].",
+  "agent": "The paper reports a token throughput of **17.5 tokens/second**, measured on Qwen2.5-7B-Instruct served by vLLM 0.8.5 on an NVIDIA A10G GPU. The same measurement gives TTFT of 337 ms P50 (318 ms min, after warmup) and average inter-token latency of 34 ms (2603.05413v1.pdf, 4.3 Component 2: Streaming LLM (vLLM)).",
+  "tools": []
+ },
+ {
+  "q": "What is the average inter-token latency?",
+  "want": [
+   "34ms average"
+  ],
+  "oneshot": "The average inter-token latency is **34ms** [1].",
+  "agent": "The paper reports an average inter-token latency of **34 ms**, measured with Qwen2.5-7B-Instruct served by vLLM 0.8.5 (2603.05413v1.pdf, 4.3 Component 2: Streaming LLM (vLLM)).\n\nFor context, the same setup reports a TTFT of 337 ms P50 (318 ms min after warmup) and a token throughput of 17.5 tokens/second.",
+  "tools": []
+ },
+ {
+  "q": "What time to first byte does ElevenLabs TTS have?",
+  "want": [
+   "219-236ms"
+  ],
+  "oneshot": "ElevenLabs TTS has a time to first byte of approximately **220 ms** ([1]), with table values including **221, 226, 216, and 253 ms** ([3]) and **219, 219, 215, and 226 ms** ([5]).",
+  "agent": "**ElevenLabs TTFB is ~219–236 ms at P50** (eleven_turbo_v2_5 model, streaming) (2603.05413v1.pdf, 4.4 Component 3: Streaming TTS).\n\nSupporting numbers from the benchmark tables:\n\n- **Cloud LLM API setup (Table 3):** mean 221 ms, P50 226 ms, min 216 ms, max 253 ms (2603.05413v1.pdf, 7. Enterprise Agent with Function Calling).\n- **Self-hosted vLLM setup (Table 3):** mean 219 ms, P50 219 ms, min 215 ms, max 226 ms (same table).\n- The paper calls ElevenLabs TTS the most consistent component: ∼220 ms with <20% variance (2603.05413v1.pdf, 8. Experimental Results).\n- Related work quotes ∼200 ms TTFB for ElevenLabs streaming (2603.05413v1.pdf, 10. Related Work).\n\nIts real-time factor is 0.05–0.10×, i.e. 10–20× faster than realtime (2603.05413v1.pdf, 4.4 Component 3: Streaming TTS).",
+  "tools": [
+   "grep_document",
+   "search_documents",
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "What minimum sentence length does the sentence buffer enforce?",
+  "want": [
+   "minimum sentence length (10 characters)"
+  ],
+  "oneshot": "The sentence buffer enforces a minimum sentence length of 10 characters, to avoid sending fragments to TTS [1].",
+  "agent": "**10 characters** — the sentence buffer drops shorter fragments so no partial phrases get sent to TTS.\n\nPer the implementation rules in §4.5, the buffer also detects sentence-ending punctuation (`.`, `!`, `?`) followed by whitespace, filters out false positives from abbreviations (`Dr.`, `Mr.`, `PM.`) and decimal numbers, and flushes any remaining text when the LLM stream ends (2603.05413v1.pdf, 4.5. The Sentence Buffer).",
+  "tools": []
+ },
+ {
+  "q": "How large is the Silero VAD model?",
+  "want": [
+   "a 2mb model"
+  ],
+  "oneshot": "The Silero VAD model is 2MB [1].",
+  "agent": "The Silero VAD model is 2 MB in size — it processes 32 ms audio chunks in under 1 ms on CPU (2603.05413v1.pdf, 5. Voice Activity Detection and Turn-Taking).",
+  "tools": []
+ },
+ {
+  "q": "Which tools does the hospital receptionist agent have?",
+  "want": [
+   "check_availability"
+  ],
+  "oneshot": "The hospital receptionist agent has five tools: check_availability, schedule_appointment, cancel_appointment, get_patient_info, and get_doctor_info [1].",
+  "agent": "The hospital receptionist agent has five tools (2603.05413v1.pdf, 7. Enterprise Agent with Function Calling):\n\n1. `check_availability`\n2. `schedule_appointment`\n3. `cancel_appointment`\n4. `get_patient_info`\n5. `get_doctor_info`\n\nIt processes each user utterance through a recursive tool-use loop, starting by sending the conversation history plus tool definitions to the LLM (2603.05413v1.pdf, 7. Enterprise Agent with Function Calling).",
+  "tools": []
+ },
+ {
+  "q": "At what real-time factor does the Qwen2.5-Omni Talker operate?",
+  "want": [
+   "0.5× realtime"
+  ],
+  "oneshot": "The Qwen2.5-Omni Talker operates at approximately **0.5× realtime** (about 2 seconds to generate 1 second of audio) [1].",
+  "agent": "The Talker operates at approximately **0.5× realtime** — it takes roughly 2 seconds to generate 1 second of audio (2603.05413v1.pdf, 3.2 Results). The paper notes that this makes time-to-first-audio fundamentally too high for realtime interaction, and elsewhere characterizes native S2S audio generation as \"∼2× realtime\" in the same section's conclusion.",
+  "tools": []
+ },
+ {
+  "q": "How long is the time-to-first-audio for Qwen2.5-Omni in batch mode?",
+  "want": [
+   "26.5s ttfa"
+  ],
+  "oneshot": "Qwen2.5-Omni in batch mode has a time-to-first-audio of **26.5 seconds** (~26,500 ms) [1][2].",
+  "agent": "**Qwen2.5-Omni takes about 26.5 seconds time-to-first-audio in batch mode** — specifically 26.5 s TTFA for a 13.8-second response (2603.05413v1.pdf, 3.2 Results; Table 4 in 9. Practical Notes rounds this to ∼26,500 ms).\n\nFor context, the same paper reports sentence-level streaming at 13.2 s TTFA and a cascaded pipeline (this work) at ∼755 ms (best case 729 ms) with function calling support (2603.05413v1.pdf, 9. Practical Notes; 11. Conclusion).",
+  "tools": []
+ },
+ {
+  "q": "Which transformers version produces good audio with Qwen2.5-Omni?",
+  "want": [
+   "4.52.3"
+  ],
+  "oneshot": "Transformers version **4.52.3** produces high-quality audio with Qwen2.5-Omni [1][2].",
+  "agent": "Only **transformers 4.52.3** produces high-quality audio with Qwen2.5-Omni. The paper reports that `transformers>=5.0` produces low-quality, noisy audio, and that 4.52.3 — the version recommended by the model card — is the only one that \"produces high-quality speech\" (2603.05413v1.pdf, 3.1 Experimental Setup; see also 9 Practical Notes, item 1).",
+  "tools": []
+ },
+ {
+  "q": "Which vLLM version works reliably outside AWS?",
+  "want": [
+   "v0.8.5 works reliably"
+  ],
+  "oneshot": "vLLM v0.8.5 works reliably outside AWS [1].",
+  "agent": "**vLLM v0.8.5** works reliably.\n\nPer the practical notes: \"vLLM version: v0.16.0 has a SageMaker dependency that fails outside AWS. v0.8.5 works reliably.\" (2603.05413v1.pdf, 9. Practical Notes)\n\nThe paper uses that same version for its streaming LLM component, served on an NVIDIA A10G GPU (2603.05413v1.pdf, 4.3 Component 2: Streaming LLM (vLLM)).",
+  "tools": []
+ },
+ {
+  "q": "What is the wrong method name people use for ElevenLabs streaming?",
+  "want": [
+   "convert_as_stream"
+  ],
+  "oneshot": "I don't know. The passages mention ElevenLabs' `stream()` method [4], but none of them describe a wrong or incorrect method name that people use for ElevenLabs streaming.",
+  "agent": "**`convert_as_stream()`** — the correct method is **`stream()`**.\n\nThe paper flags this explicitly in its implementation-lessons list: \"ElevenLabs streaming: The method is `stream()` not `convert_as_stream()`\" (2603.05413v1.pdf, implementation lessons list, line 275). This matches Section 4.4, which describes the API usage: \"The `stream()` method returns audio chunks as they are generated, rather than waiting for full synthesis\" (2603.05413v1.pdf, 4.4 Component 3: Streaming TTS).",
+  "tools": [
+   "grep_document",
+   "search_documents",
+   "read_section",
+   "grep_document",
+   "grep_document"
+  ]
+ },
+ {
+  "q": "How many parameters does the Step-Audio model scale to?",
+  "want": [
+   "scales to 130b parameters"
+  ],
+  "oneshot": "Step-Audio scales to 130B parameters [1].",
+  "agent": "**Step-Audio scales to 130B parameters.**\n\nTable 1 lists Step-Audio as a Level 2 model (text LLM with native speech I/O) at 130B parameters, and Section 10 notes that \"Step-Audio [23] scales to 130B parameters\" (2603.05413v1.pdf, 2.1 Speech-to-Speech Models, Table 1; 10. Related Work).",
+  "tools": []
+ },
+ {
+  "q": "Which Level 1 speech-to-speech model is full-duplex?",
+  "want": [
+   "full-duplex"
+  ],
+  "oneshot": "Moshi is a Level 1 speech-to-speech model that is full-duplex [1].",
+  "agent": "**Moshi** is the Level 1 full-duplex model.\n\n- Section 2.1 lists the Level 1 (truly native) models as Moshi (7B, \"full-duplex, ∼200ms latency on L4 GPU\"), Hertz-Dev, dGSLM, and Spirit LM, and Table 1 marks only Moshi with a ✓ in the \"FD\" (full-duplex) column (2603.05413v1.pdf, 2.1 Speech-to-Speech Models).\n- The Related Work section adds that Moshi's dual-stream architecture uses the Mimi codec and is the only one of these shipping a complete serving stack (2603.05413v1.pdf, 10 Related Work).\n\nNote: the only other model with full-duplex support in Table 1 is Freeze-Omni (marked \"Yes\"), but it is a Level 2 model (2603.05413v1.pdf, 2.1 Speech-to-Speech Models).",
+  "tools": [
+   "grep_document",
+   "search_documents"
+  ]
+ },
+ {
+  "q": "What speedup does Faster-Whisper provide over Whisper?",
+  "want": [
+   "4× speedup"
+  ],
+  "oneshot": "Faster-Whisper provides a 4× speedup over the original Whisper, via CTranslate2-based acceleration [1].",
+  "agent": "Faster-Whisper provides a **4× speedup** over the original Whisper, using CTranslate2-based acceleration (2603.05413v1.pdf, 10. Related Work).",
+  "tools": []
+ },
+ {
+  "q": "How many parameters does the Kokoro TTS model have?",
+  "want": [
+   "82m-parameter"
+  ],
+  "oneshot": "The Kokoro TTS model has **82M parameters** [1].",
+  "agent": "Kokoro TTS is an extremely lightweight **82M-parameter** model, capable of CPU real-time inference (2603.05413v1.pdf, 10. Related Work).",
+  "tools": []
+ },
+ {
+  "q": "What word error rate does Fish Speech achieve?",
+  "want": [
+   "0.008 wer"
+  ],
+  "oneshot": "Fish Speech achieves a **0.008 WER** [1].",
+  "agent": "Fish Speech (4B parameters) is reported to achieve state-of-the-art quality with a **0.008 WER** (word error rate) (2603.05413v1.pdf, 10. Related Work).",
+  "tools": []
+ },
+ {
+  "q": "What does Pipecat's SentenceAggregator do?",
+  "want": [
+   "buffers streaming llm tokens"
+  ],
+  "oneshot": "Pipecat’s SentenceAggregator is a processor that buffers streaming LLM tokens until sentence boundaries are detected, then forwards them to TTS [1]. It is described as the critical bridge between the streaming LLM and TTS [1].",
+  "agent": "Pipecat's **SentenceAggregator** is the \"critical bridge\" between the streaming LLM and TTS: it buffers the streaming LLM tokens until sentence boundaries are detected, and only then forwards the text to TTS (2603.05413v1.pdf, 2.2. Voice Agent Frameworks).\n\nThe paper describes this as the same \"sentence aggregation\" pattern it implements in its own sentence buffer, which:\n\n1. Detects sentence-ending punctuation (`.`, `!`, `?`) followed by whitespace.\n2. Excludes false positives from abbreviations (Dr., Mr., PM.) and decimal numbers.\n3. Enforces a minimum sentence length (10 characters) to avoid sending fragments to TTS.\n4. Flushes any remaining text when the LLM stream ends.\n\n(2603.05413v1.pdf, 4.5. The Sentence Buffer)\n\nThe motivation is that sending whole sentences rather than raw tokens lets each pipeline stage stream and run concurrently with the others, instead of waiting for the full LLM response (2603.05413v1.pdf, 4. The Streaming Pipeline Architecture; 4.5. The Sentence Buffer).",
+  "tools": []
+ },
+ {
+  "q": "How many chapters does the released tutorial have?",
+  "want": [
+   "9-chapter"
+  ],
+  "oneshot": "I don’t know. The provided context lists a “Complete tutorial chapter listing” table [1], but it does not include the table contents or state the number of chapters.",
+  "agent": "The released tutorial has **9 chapters** (\"All code is released as a 9-chapter progressive tutorial\" — 2603.05413v1.pdf, 11. Conclusion; also listed in the contributions, line 39).\n\nTable 5 in Appendix A (\"Tutorial Chapter Overview\") lists them as:\n\n1. Streaming STT — `deepgram_streaming.py`\n2. Streaming LLM — `vllm_function_calling.py`\n3. Streaming TTS — `elevenlabs_streaming.py`\n4. Pipeline — `pipeline.py`, `sentence_buffer.py`\n5. WebSocket Server — `server.py`\n6. VAD — `vad_basics.py`\n7. Web Client — `index.html`, `app.js`\n8. Enterprise Agent — `agent.py`, `tools.py`\n9. Production — `benchmark.py`\n\n(2603.05413v1.pdf, A. Tutorial Chapter Overview, Table 5)",
+  "tools": [
+   "read_neighbors",
+   "grep_document"
+  ]
+ },
+ {
+  "q": "How many open-source speech-to-speech models does the survey identify?",
+  "want": [
+   "25+ open-source speech-to-speech models"
+  ],
+  "oneshot": "The survey identifies **over 25 open-source speech-to-speech models** [2].",
+  "agent": "The paper states the count as **\"over 25\"** open-source speech-to-speech models (i.e. 25+), not an exact number:\n\n- The abstract says \"over 25 open-source speech-to-speech models and numerous voice agent frameworks exist\" (2603.05413v1.pdf, Abstract).\n- The introduction lists it as a finding: \"25+ open-source speech-to-speech models exist (Moshi, Qwen2.5-Omni, GLM-4-Voice, Kimi-Audio, Step-Audio, LLaMA-Omni, Mini-Omni, Freeze-Omni, among others), but none ships with a tutorial on building a realtime voice agent,\" and claims as a contribution \"a comprehensive survey of 25+ speech-to-speech models and 30+ voice agent frameworks\" (2603.05413v1.pdf, 1. Introduction).\n\nOnly a representative subset is tabulated: Table 1 lists **7 open-weight speech-to-speech models** (Moshi, Qwen2.5-Omni, GLM-4-Voice, Kimi-Audio, Step-Audio, LLaMA-Omni, Freeze-Omni), grouped into Level 1 (truly native) and Level 2 (text LLM with native speech I/O), plus the paper's own Level 3 cascaded pipeline (2603.05413v1.pdf, 2.1. Speech-to-Speech Models).",
+  "tools": [
+   "grep_document",
+   "search_documents",
+   "read_section"
+  ]
+ },
+ {
+  "q": "How much TTFA improvement does the cascaded approach give over native speech-to-speech?",
+  "want": [
+   "17× ttfa improvement"
+  ],
+  "oneshot": "The cascaded approach gives a **∼17× TTFA improvement** over native speech-to-speech [2]. The conclusion compares native S2S at **∼13s TTFA** with the cascaded approach at **∼755ms TTFA** [3].",
+  "agent": "The cascaded pipeline gives roughly a **17× improvement in time-to-first-audio (TTFA)** over native speech-to-speech.\n\nSpecifically, Table 4 shows the cascaded approach reaching ~755 ms TTFA (729 ms best-case measured, 715 ms with the cloud API), versus ~13 s for Qwen2.5-Omni — the paper's headline S2S example (2603.05413v1.pdf, 8.1 Comparison: Native S2S vs. Cascaded Pipeline; 11. Conclusion). The paper also notes the cascaded design adds function-calling support, which native S2S models lack (2603.05413v1.pdf, 11. Conclusion).",
+  "tools": []
+ },
+ {
+  "q": "What does the speech_final flag indicate?",
+  "want": [
+   "speech_final=true"
+  ],
+  "oneshot": "The speech_final flag indicates that the user has stopped speaking [1].",
+  "agent": "The `speech_final=True` flag indicates that **the user has stopped speaking** — i.e., it signals the end of the user's utterance/endpointing (2603.05413v1.pdf, 4.2. Component 1: Streaming STT (Deepgram)).\n\nIt is one of three result types the Deepgram Nova-3 STT component returns over the WebSocket:\n- **Partial transcripts** (`is_final=False`): updated as more audio arrives; used for UI feedback but not sent to the LLM.\n- **Final transcripts** (`is_final=True`): confirmed and stable; these are sent to the LLM.\n- **Speech-final flag** (`speech_final=True`): indicates the user has stopped speaking.\n\n(2603.05413v1.pdf, 4.2. Component 1: Streaming STT (Deepgram))",
+  "tools": [
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "What problem occurs when a model is loaded across multiple GPUs?",
+  "want": [
+   "single gpu loading"
+  ],
+  "oneshot": "Loading a model across multiple GPUs (using `device_map=\"auto\"`) degrades audio quality; instead, `device_map=\"cuda:0\"` should be used [1].",
+  "agent": "In the tutorial paper (2603.05413v1.pdf), Section 9 \"Practical Notes\":\n\n**Loading a model with `device_map=\"auto\"` across multiple GPUs degrades the quality of the generated audio.** The recommended fix is to keep the model on a single GPU with `device_map=\"cuda:0\"` (2603.05413v1.pdf, 9. Practical Notes, item 2 \"Single GPU loading\").\n\nThe document gives no further explanation of the mechanism — it only states the audio-quality degradation and the single-GPU workaround, in the context of Qwen2.5-Omni.",
+  "tools": [
+   "grep_document",
+   "read_neighbors"
+  ]
+ }
+]
