@@ -1,0 +1,104 @@
+import gc
+import json
+
+import pytest
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from pydantic import Field
+from ragrefine import Refiner
+from ragrefine.rerank import SentenceTransformersReranker
+
+from app import retrieve, settings, vectorstore
+
+
+class ScriptedModel(BaseChatModel):
+    """Chat model for agent tests: plays back prepared AIMessages and records what it was shown on each call."""
+
+    replies: list[AIMessage]
+    seen: list = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def bind_tools(self, *args, **kwargs):
+        return self
+
+    def _next(self, messages) -> AIMessage:
+        self.seen.append(list(messages))
+        return self.replies[len(self.seen) - 1]
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return ChatResult(generations=[ChatGeneration(message=self._next(messages))])
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):  # streamed like a real model: AG-UI text events come from stream chunks
+        reply = self._next(messages)
+        calls = [{"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": i} for i, c in enumerate(reply.tool_calls)]
+        yield ChatGenerationChunk(message=AIMessageChunk(content=reply.content, tool_call_chunks=calls))
+
+
+@pytest.fixture(autouse=True)
+def _tmp_db(tmp_path):
+    """Every test gets its own empty SQL database; the real app.db is never touched. Yields a session factory."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from backend.db import Base, get_session_factory
+    from backend.main import app
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine, expire_on_commit=False)
+
+    app.dependency_overrides[get_session_factory] = lambda: factory
+    yield factory
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _tmp_docs_dirs(tmp_path, monkeypatch):
+    """Ingest copies PDFs and writes markdown; keep every test out of the real docs/ folders."""
+    monkeypatch.setattr(settings, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(settings, "MARKDOWN_DIR", tmp_path / "processed")
+
+
+def _tmp_store(tmp_path, monkeypatch, embeddings):
+    """Point the app at a throwaway Chroma dir; never touch the real chroma_db/."""
+    monkeypatch.setattr(settings, "CHROMA_PATH", str(tmp_path / "chroma"))
+    if embeddings is not None:
+        monkeypatch.setattr(vectorstore, "get_embeddings", lambda: embeddings)
+    vectorstore.get_vector_store.cache_clear()
+    store = vectorstore.get_vector_store()
+    yield store
+    vectorstore.get_vector_store.cache_clear()
+    store._client.clear_system_cache()  # release Chroma's file handles (matters on Windows)
+    gc.collect()
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """Temp Chroma store with fake embeddings: fast, offline."""
+    yield from _tmp_store(tmp_path, monkeypatch, DeterministicFakeEmbedding(size=16))
+
+
+@pytest.fixture
+def real_store(tmp_path, monkeypatch):
+    """Temp Chroma store with the real Ollama embeddings (integration tests)."""
+    yield from _tmp_store(tmp_path, monkeypatch, None)
+
+
+class FakeCrossEncoder:
+    """Scores a pair by how often 'needle' appears in the passage: deterministic, no model download."""
+
+    def predict(self, pairs, *, batch_size):
+        return [float(text.count("needle")) for _, text in pairs]
+
+
+@pytest.fixture
+def fake_rerank(monkeypatch):
+    """Swap the TinyBERT reranker for FakeCrossEncoder."""
+    refiner = Refiner(reranker=SentenceTransformersReranker("fake", cross_encoder=FakeCrossEncoder()))
+    monkeypatch.setattr(retrieve, "_refiner", lambda: refiner)
