@@ -88,7 +88,9 @@
 <main>
   <header id="top">
     <button class="ghost" id="toggle" type="button" aria-controls="side" aria-expanded="true" title="Hide sidebar">&#9776;</button>
-    <span>Document chat</span>
+    <span style="flex:1">Document chat</span>
+    <small id="who" style="color:var(--muted);font-weight:400"></small>
+    <button class="ghost" id="logout" type="button">Log out</button>
   </header>
   <div id="log"></div>
   <form id="form">
@@ -104,8 +106,16 @@ const form = $("form"), input = $("q"), send = $("send");
 // ---------- small helpers ----------
 function store(key, val) { try { return val === undefined ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; } }
 function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function logout() { try { for (const k of ["token", "username", "thread"]) localStorage.removeItem(k); } catch {}  // the open thread belongs to this user location.replace("/login"); }
+if (!store("token")) logout();  // not logged in: go to the login page before doing anything else
+// every request carries the login token; a 401 (expired or invalid) sends the person back to log in
+async function authed(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${store("token")}` } });
+  if (res.status === 401) logout();
+  return res;
+}
 async function api(path, opts) {
-  const res = await fetch(path, opts);
+  const res = await authed(path, opts);
   if (!res.ok) {
     let detail = ""; try { detail = (await res.json()).detail || ""; } catch {}
     throw new Error(`${res.status} ${typeof detail === "string" ? detail : "request failed"}`.trim());
@@ -250,7 +260,7 @@ async function ask(text, signal) {
     threadId: thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {},
     messages: [{ id: crypto.randomUUID(), role: "user", content: text }],
   };
-  const res = await fetch("/chat", {
+  const res = await authed("/chat", {
     method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal,
   });
   if (!res.ok) throw new Error(`/chat returned ${res.status}`);
@@ -340,6 +350,9 @@ function setSidebar(open) {
 }
 $("toggle").addEventListener("click", () => setSidebar(document.body.classList.contains("collapsed")));
 setSidebar(store("sidebar") !== "closed");
+
+$("who").textContent = store("username") || "";
+$("logout").addEventListener("click", logout);
 
 // ---------- start ----------
 (async () => { await loadDocs(); await openThread(thread); })();
