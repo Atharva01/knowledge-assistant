@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Text
+from sqlalchemy import DateTime, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -10,12 +10,24 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class User(Base):
+    """A person who can log in. Created by `python -m backend.create_user` (no public sign-up)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]  # scrypt, "salt$digest"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Thread(Base):
-    """One conversation. The messages themselves are in the LangGraph checkpointer under the same id."""
+    """One conversation, owned by one user. The agent's memory is in the LangGraph checkpointer under the same id."""
 
     __tablename__ = "threads"
 
     id: Mapped[str] = mapped_column(primary_key=True)  # the AG-UI threadId
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)  # NULL = from before logins existed; adopted by the first user
     title: Mapped[str]  # first user message, shortened
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 

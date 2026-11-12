@@ -40,4 +40,6 @@ AGENT_SUMMARIZE_TOKENS = 30000  # conversation size that triggers summarising ol
 AGENT_KEEP_MESSAGES = 8  # newest messages kept verbatim when summarising
 CHECKPOINT_DB = str(ROOT / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
-DB_URL = f"sqlite:///{ROOT / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
+JWT_TTL_HOURS = 12  # how long a login lasts; the signing secret comes from the JWT_SECRET environment variable
+
+DB_URL =f"sqlite:///{ROOT / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
