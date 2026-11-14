@@ -98,3 +98,23 @@ class LoginAttempt(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     key: Mapped[str] = mapped_column(index=True)
     failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UploadJob(Base):
+    """One upload's background ingest (see backend/routes/documents.py). Kept in the database so the list survives a restart."""
+
+    __tablename__ = "upload_jobs"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    source: Mapped[str]
+    state: Mapped[str]  # "queued" | "running" | "done" | "failed"
+    stage: Mapped[str]
+    done: Mapped[int] = mapped_column(default=0)
+    total: Mapped[int] = mapped_column(default=0)
+    percent: Mapped[int] = mapped_column(default=0)
+    chunks: Mapped[int | None]
+    already_ingested: Mapped[bool] = mapped_column(default=False)
+    error: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
