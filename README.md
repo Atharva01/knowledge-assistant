@@ -11,7 +11,7 @@ ollama pull nomic-embed-text:v1.5          # embeddings
 echo DEEPSEEK_API_KEY=... > .env          # answers
 echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
 python -m app.ingest docs/raw/paper.pdf   # PDFs are copied to docs/raw, markdown goes to docs/processed
-python -m backend.create_user alice       # create an account from the command line (the first account adopts old conversations)
+python -m backend.create_user alice       # create an account from the command line 
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
 ```
 

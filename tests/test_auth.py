@@ -121,15 +121,14 @@ def test_signup_rejects_taken_name_and_weak_input(signup_page):
     assert signup(username="fine-name", password="x" * 300).status_code == 400
 
 
-def test_first_account_adopts_old_conversations_later_ones_do_not(signup_page, _tmp_db, tester):
-    with _tmp_db() as db:  # the 'tester' user from conftest already exists, so make the table empty first
-        from sqlalchemy import delete
-        db.execute(delete(User)); db.add(Thread(id="old", user_id=None, title="old")); db.commit()
+def test_new_accounts_start_empty_and_never_inherit_conversations(signup_page, _tmp_db, tester):
+    with _tmp_db() as db:
+        db.add_all([Thread(id="unowned", user_id=None, title="unowned"), Thread(id="testers", user_id=tester.id, title="testers")]); db.commit()
     first = signup(username="first").json()["access_token"]
-    signup(username="second")
-    assert [t["id"] for t in client.get("/threads", headers=bearer(first)).json()] == ["old"]
-    second = login("second", "long enough pw").json()["access_token"]
+    second = signup(username="second").json()["access_token"]
+    assert client.get("/threads", headers=bearer(first)).json() == []  # not even the first account gets the unowned one
     assert client.get("/threads", headers=bearer(second)).json() == []
+    assert client.get("/threads/unowned/messages", headers=bearer(first)).json() == []
 
 
 def test_attempts_are_throttled(signup_page):
