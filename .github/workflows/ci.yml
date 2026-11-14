@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      # --frozen: exactly the versions in uv.lock (CPU-only torch on Linux, see pyproject.toml). Python comes from .python-version.
+      - run: uv sync --frozen
+      # The offline suite: fake embeddings and a fake reranker, so no Ollama and no model downloads.
+      # Integration tests (real Ollama and Docling) are deselected by pytest.ini.
+      - run: uv run pytest --cov-report=xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: ignore
+      # The migrations must build the schema from nothing, and the models must not have drifted from them.
+      - name: Migrations apply to an empty database and match the models
+        env:
+          DATA_DIR: ${{ runner.temp }}/data
+        run: |
+          mkdir -p "$DATA_DIR"
+          uv run alembic upgrade head
+          uv run alembic check
+
+  frontend:
+    name: Frontend scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: JavaScript parses
+        run: |
+          for f in backend/static/*.js; do node --check "$f"; done
+
+  docker:
+    name: Docker image and compose file
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: rag-one-shot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The image starts, imports the app and builds the database
+        run: |
+          docker run --rm -e DATA_DIR=/tmp/data rag-one-shot:ci \
+            sh -c 'python -c "import backend.main" && alembic upgrade head && alembic check'
+      - name: Compose file is valid
+        env:
+          JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
+        run: docker compose config --quiet
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.16.2" # the version the code was written with
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash -n deploy/deploy.sh
+      - run: shellcheck --severity=warning deploy/deploy.sh # shellcheck is preinstalled on GitHub's Ubuntu runners
+
+  audit:
+    name: Dependency vulnerabilities (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Advisories appear without any change of ours, so this must not block a merge; read the log instead.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Audit the locked runtime dependencies
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project > requirements.txt
+          uvx pip-audit --no-deps --disable-pip -r requirements.txt
+
+  # One check to require in branch protection instead of listing every job above.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [test, frontend, docker, terraform, shell]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All required jobs succeeded
+        run: |
+          echo '${{ toJSON(needs) }}' | grep -q '"result": "\(failure\|cancelled\)"' && exit 1 || exit 0
