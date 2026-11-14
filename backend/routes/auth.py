@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from app import settings
 from backend import quota
 from backend.auth import (
-    UsernameTaken, authenticate, create_user, current_user, make_token, registration_mode, throttle,
+    UsernameTaken,
+    authenticate,
+    create_user,
+    current_user,
+    make_token,
+    registration_mode,
+    throttle,
 )
 from backend.db import get_db
 from backend.models import User
