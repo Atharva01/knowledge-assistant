@@ -8,6 +8,16 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class SignupRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)  # the real 8-256 rule is checked (with a readable message) in create_user
+    code: str = Field(default="", max_length=256)
+
+
+class OptionsOut(BaseModel):
+    signup: bool  # whether the login page should offer "Create account"
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
