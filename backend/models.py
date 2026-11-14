@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Text
+from sqlalchemy import DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -46,11 +46,15 @@ class Message(Base):
 
 
 class Document(Base):
-    """Ingest outcome per PDF. The chunks are in Chroma; this row says whether getting them there worked."""
+    """Ingest outcome per PDF and user. The chunks are in that user's Chroma collection; this row says whether getting
+    them there worked. The same PDF uploaded by two users is two rows."""
 
     __tablename__ = "documents"
+    __table_args__ = (UniqueConstraint("user_id", "doc_hash"),)
 
-    doc_hash: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)  # NULL = the legacy shared collection
+    doc_hash: Mapped[str]
     source: Mapped[str]  # file name
     status: Mapped[str]  # "ingested" | "failed"
     error: Mapped[str | None]
