@@ -1,0 +1,53 @@
+#!/bin/bash
+# First-boot setup (cloud-init runs this once as root). Log: /var/log/rag-setup.log
+set -euxo pipefail
+exec > >(tee /var/log/rag-setup.log) 2>&1
+
+dnf install -y docker
+systemctl enable --now docker
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL https://github.com/docker/compose/releases/download/v2.35.1/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# ---- the data disk: wait for it to be attached, format it only if it is brand new, mount it at /data ----
+DEV=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume_id}
+for i in $(seq 1 90); do [ -e "$DEV" ] && break; sleep 2; done
+[ -e "$DEV" ]
+blkid "$DEV" || mkfs.xfs "$DEV"
+mkdir -p /data
+UUID=$(blkid -s UUID -o value "$DEV")
+grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /data xfs defaults,nofail 0 2" >> /etc/fstab
+mount -a
+mkdir -p /data/app /data/ollama /data/caddy
+chown 1000:1000 /data/app   # uid 1000 = the user inside the app image
+
+# ---- the stack ----
+mkdir -p /opt/app
+echo '${compose_b64}' | base64 -d > /opt/app/docker-compose.yml
+echo '${caddyfile_b64}' | base64 -d > /opt/app/Caddyfile
+
+cat > /opt/app/update.sh <<'SCRIPT'
+#!/bin/bash
+# Refresh the secrets, pull the newest images, (re)start everything.  Safe to run any time:  sudo /opt/app/update.sh
+set -euo pipefail
+cd /opt/app
+get() { aws ssm get-parameter --region ${region} --name "$1" --with-decryption --query Parameter.Value --output text; }
+umask 077
+cat > .env <<ENV
+JWT_SECRET=$(get ${jwt_param})
+DEEPSEEK_API_KEY=$(get ${deepseek_param})
+SIGNUP_CLOSED=${signup_closed}
+DOMAIN=${domain}
+APP_IMAGE=${app_image}
+DATA_ROOT=/data
+ENV
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${ecr_registry}
+docker compose pull
+docker compose up -d --remove-orphans
+docker image prune -f
+SCRIPT
+chmod 700 /opt/app/update.sh
+
+# The image is not in the registry until you run deploy/deploy.sh for the first time, so a failure here is expected then.
+/opt/app/update.sh || echo "update.sh failed: push the image with deploy/deploy.sh, then it will start"
