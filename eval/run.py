@@ -18,6 +18,7 @@ from sqlalchemy import select
 
 from app.retrieve import retrieve
 from app.vectorstore import get_vector_store
+from backend.auth import normalize_username
 from backend.db import SessionLocal
 from backend.models import User
 
@@ -37,7 +38,7 @@ def key(meta: dict) -> str:  # same as the chunk id: "{doc_hash}:{chunk_index}"
 def owner_id(username: str) -> int:
     """The id of the user whose library is evaluated (each user has their own Chroma collection)."""
     with SessionLocal() as db:
-        user = db.scalar(select(User).where(User.username == username.lower()))
+        user = db.scalar(select(User).where(User.username == normalize_username(username)))
     if user is None:
         sys.exit(f"no user named {username!r}")
     return user.id
