@@ -12,13 +12,13 @@ import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import settings
 from backend.db import get_db
-from backend.models import Thread, User
+from backend.models import User
 
 load_dotenv(settings.ROOT / ".env")  # does not override a variable already set in the shell
 _bearer = HTTPBearer(auto_error=False)  # auto_error off: a missing header becomes our own 401 below
@@ -62,14 +62,13 @@ class UsernameTaken(Exception):
 
 
 def create_user(db: Session, username: str, password: str) -> User:
-    """The one place accounts are made (sign-up endpoint and the command line). The first account adopts the
-    conversations from before logins existed."""
+    """The one place accounts are made (sign-up endpoint and the command line). A new account starts empty: its
+    conversations are rows in `threads` carrying its user id, and nobody inherits another account's (or an unowned) one."""
     username = normalize_username(username)
     if not _USERNAME.fullmatch(username):
         raise ValueError(USERNAME_RULE)
     if not 8 <= len(password) <= 256:  # the cap keeps a huge password from turning into a huge scrypt job
         raise ValueError("password must be 8-256 characters")
-    first = db.scalar(select(func.count()).select_from(User)) == 0
     user = User(username=username, password_hash=hash_password(password))
     db.add(user)
     try:
@@ -77,8 +76,6 @@ def create_user(db: Session, username: str, password: str) -> User:
     except IntegrityError:
         db.rollback()
         raise UsernameTaken(username) from None
-    if first:
-        db.execute(update(Thread).where(Thread.user_id.is_(None)).values(user_id=user.id))
     db.commit()
     return user
 

@@ -1,5 +1,5 @@
 """Create an account from the command line:  python -m backend.create_user <username>
-Works whether or not sign-up is open. The first account also adopts conversations created before logins existed."""
+Works whether or not sign-up is open."""
 import getpass
 import sys
 

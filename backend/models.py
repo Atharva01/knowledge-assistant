@@ -27,7 +27,7 @@ class Thread(Base):
     __tablename__ = "threads"
 
     id: Mapped[str] = mapped_column(primary_key=True)  # the AG-UI threadId
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)  # NULL = from before logins existed; adopted by the first user
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)  # NULL = from before logins existed: belongs to nobody and is never shown
     title: Mapped[str]  # first user message, shortened
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
