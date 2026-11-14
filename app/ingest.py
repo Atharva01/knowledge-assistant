@@ -9,7 +9,7 @@ from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
 from app import settings
-from app.vectorstore import get_vector_store
+from app.vectorstore import get_vector_store, owner_subdir
 
 SKIP_HEADINGS = {"references", "bibliography"}  # reference lists: high noise, low retrieval value
 HEADER_KEYS = ("h1", "h2", "h3")
@@ -28,15 +28,15 @@ def fingerprint(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()[:16]
 
 
-def already_ingested(doc_hash: str) -> bool:
+def already_ingested(doc_hash: str, owner: int | None = None) -> bool:
     """True only if ALL chunks of this document are stored (a crash mid-ingest must be retried)."""
-    rows = get_vector_store().get(where={"doc_hash": doc_hash}, include=["metadatas"])
+    rows = get_vector_store(owner).get(where={"doc_hash": doc_hash}, include=["metadatas"])
     return bool(rows["ids"]) and len(rows["ids"]) == rows["metadatas"][0]["n_chunks"]
 
 
-def store_raw(path: Path) -> Path:
-    """Keep a copy of the PDF under docs/raw (markdown and chunks are derived from it)."""
-    dest = settings.RAW_DIR / path.name
+def store_raw(path: Path, owner: int | None = None) -> Path:
+    """Keep a copy of the PDF under docs/raw/<owner> (markdown and chunks are derived from it)."""
+    dest = settings.RAW_DIR / owner_subdir(owner) / path.name
     if dest.exists():
         if not dest.samefile(path) and fingerprint(dest) != fingerprint(path):  # overwriting would corrupt the first document
             raise FileExistsError(f"{dest.name} already exists in docs/raw with different content; rename the file")
@@ -46,9 +46,9 @@ def store_raw(path: Path) -> Path:
     return dest
 
 
-def markdown_path(source: str) -> Path:
-    """docs/processed/<pdf name without .pdf>.md; names are unique because docs/raw rejects clashes."""
-    return settings.MARKDOWN_DIR / f"{Path(source).stem}.md"
+def markdown_path(source: str, owner: int | None = None) -> Path:
+    """docs/processed/<owner>/<pdf name without .pdf>.md; names are unique per owner because docs/raw rejects clashes."""
+    return settings.MARKDOWN_DIR / owner_subdir(owner) / f"{Path(source).stem}.md"
 
 
 def clean_markdown(md: str) -> str:
@@ -100,12 +100,12 @@ def serialize(chunks: list[Document], doc_hash: str, source: str) -> list[Docume
     return docs
 
 
-def ingest(path: str | Path) -> int | None:
-    """Ingest one document. Returns the chunk count, or None if it was already ingested."""
-    path = store_raw(Path(path))
+def ingest(path: str | Path, owner: int | None = None) -> int | None:
+    """Ingest one document into the owner's collection. Returns the chunk count, or None if it was already ingested."""
+    path = store_raw(Path(path), owner)
     doc_hash = fingerprint(path)
-    done = already_ingested(doc_hash)
-    md_path = markdown_path(path.name)
+    done = already_ingested(doc_hash, owner)
+    md_path = markdown_path(path.name, owner)
     if done and md_path.exists():
         return None
     md = convert(path)
@@ -114,7 +114,7 @@ def ingest(path: str | Path) -> int | None:
     if done:  # chunks are already stored: only the markdown file was missing (older ingests, or it was deleted)
         return None
     docs = serialize(chunk(md), doc_hash, path.name)
-    store = get_vector_store()
+    store = get_vector_store(owner)
     for i in range(0, len(docs), settings.BATCH_SIZE):  # embed + upsert per batch; a retry just overwrites
         batch = docs[i : i + settings.BATCH_SIZE]
         store.add_documents(batch, ids=[d.id for d in batch])

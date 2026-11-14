@@ -5,6 +5,7 @@ from ragrefine import Candidate, CandidateSet, Refiner
 from ragrefine.rerank import SentenceTransformersReranker
 
 from app import settings
+from app.embeddings import get_embeddings
 from app.vectorstore import get_vector_store
 
 
@@ -14,13 +15,22 @@ def _refiner() -> Refiner:
     return Refiner(reranker=SentenceTransformersReranker(settings.RERANK_MODEL))
 
 
+def warm_up() -> None:
+    """Load the embedding and rerank models now (about 15 s), so the first user request does not pay for it."""
+    _refiner().refine(
+        query="warm-up", top_k=1,
+        candidate_set=CandidateSet(name="warm-up", candidates=(Candidate(id="w", text="warm-up", retrieval_rank=1, retrieval_score=0.0),)),
+    )
+    get_embeddings().embed_query("warm-up")
+
+
 def retrieve(
-    query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None
+    query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None, owner: int | None = None
 ) -> list[Document]:
-    """Dense top-n from Chroma, reranked by a cross-encoder; returns the best k stored chunks.
+    """Dense top-n from the owner's collection, reranked by a cross-encoder; returns the best k stored chunks.
     `source` (a PDF file name) restricts the search to one document."""
     where = {"source": source} if source else None
-    hits = get_vector_store().similarity_search_with_score(query, k=n, filter=where)
+    hits = get_vector_store(owner).similarity_search_with_score(query, k=n, filter=where)
     if not hits:  # empty store: skip loading the model
         return []
     by_id = {doc.id: doc for doc, _ in hits}
