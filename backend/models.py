@@ -18,6 +18,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str]  # scrypt, "salt$digest"
+    role: Mapped[str] = mapped_column(default="user", server_default="user")  # "user" | "admin"
+    status: Mapped[str] = mapped_column(default="active", server_default="active")  # "active" | "pending" (awaiting approval) | "disabled"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

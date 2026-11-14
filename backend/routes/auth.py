@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from backend import quota
 from backend.auth import (
-    UsernameTaken, authenticate, create_user, current_user, make_token, signup_open, throttle,
+    UsernameTaken, authenticate, create_user, current_user, make_token, registration_mode, throttle,
 )
 from backend.db import get_db
 from backend.models import User
@@ -14,7 +15,8 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.get("/options", response_model=OptionsOut)
 def options() -> OptionsOut:
-    return OptionsOut(signup=signup_open())
+    mode = registration_mode()
+    return OptionsOut(signup=mode != "off", mode=mode)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -23,20 +25,25 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)) ->
     user = authenticate(db, req.username, req.password)
     if user is None:
         raise HTTPException(401, "wrong username or password")  # same message for both cases
+    if user.status != "active":  # only said after the right password, so it does not reveal which names exist
+        raise HTTPException(403, "your account is waiting for approval" if user.status == "pending" else "your account is disabled")
     return TokenOut(access_token=make_token(user), username=user.username)
 
 
-@router.post("/signup", response_model=TokenOut, status_code=201)
+@router.post("/signup", response_model=TokenOut, status_code=201, responses={202: {"description": "awaiting approval"}})
 def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)) -> TokenOut:
     throttle(request, "signup")
-    if not signup_open():
+    mode = registration_mode()
+    if mode == "off":
         raise HTTPException(403, "sign-up is closed")
     try:
-        user = create_user(db, req.username, req.password)
+        user = create_user(db, req.username, req.password, status="active" if mode == "open" else "pending")
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     except UsernameTaken:
         raise HTTPException(409, "that username is taken") from None
+    if user.status == "pending":  # no token until an admin approves
+        return JSONResponse({"detail": "account created; it can log in once an admin approves it"}, status_code=202)
     return TokenOut(access_token=make_token(user), username=user.username)  # logged in straight away
 
 

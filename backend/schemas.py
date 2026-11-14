@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,12 +16,26 @@ class SignupRequest(BaseModel):
 
 class OptionsOut(BaseModel):
     signup: bool  # whether the login page should offer "Create account"
+    mode: str = "open"  # "off" | "approval" | "open"
 
 
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     username: str
+
+
+class AdminUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    role: str
+    status: str
+
+
+class AdminUserPatch(BaseModel):
+    role: Literal["user", "admin"] | None = None
+    status: Literal["active", "pending", "disabled"] | None = None
 
 
 class QuotaOut(BaseModel):
