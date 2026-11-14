@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("DATA_DIR") or ROOT)  # everything that must survive a restart lives here; a container mounts a volume and sets DATA_DIR=/data
 
 # embeddings
 EMBED_MODEL = "nomic-embed-text:v1.5"
@@ -18,9 +20,9 @@ CANDIDATES = 30  # dense top-n handed to the reranker
 TOP_K = 5  # chunks returned
 
 # storage
-RAW_DIR = ROOT / "docs" / "raw"  # every ingested PDF is kept here: the source of truth
-MARKDOWN_DIR = ROOT / "docs" / "processed"  # cleaned Docling markdown, one <pdf name>.md per document (read by the agent's tools)
-CHROMA_PATH = str(ROOT / "chroma_db")  # absolute, so it doesn't depend on the working directory
+RAW_DIR = DATA / "docs" / "raw"  # every ingested PDF is kept here: the source of truth
+MARKDOWN_DIR = DATA / "docs" / "processed"  # cleaned Docling markdown, one <pdf name>.md per document (read by the agent's tools)
+CHROMA_PATH = str(DATA / "chroma_db")  # absolute, so it doesn't depend on the working directory
 COLLECTION = "docs"
 
 # agent tools
@@ -40,10 +42,10 @@ LLM_MAX_TOKENS = 2048  # the model spends part of this on hidden reasoning token
 AGENT_TOOL_CALLS = 4  # most tool calls the agent may make for one question; later calls get an error message and it must answer
 AGENT_SUMMARIZE_TOKENS = 30000  # conversation size that triggers summarising old turns (one tool-heavy turn alone is ~8k, so 8000 summarised almost every turn)
 AGENT_KEEP_MESSAGES = 8  # newest messages kept verbatim when summarising
-CHECKPOINT_DB = str(ROOT / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
+CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300
 JWT_TTL_HOURS = 12  # how long a login lasts; the signing secret comes from the JWT_SECRET environment variable
 
-DB_URL = f"sqlite:///{ROOT / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
+DB_URL = f"sqlite:///{DATA / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
