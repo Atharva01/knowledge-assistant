@@ -89,6 +89,14 @@ def test_missing_expired_and_unknown_tokens_are_refused(_tmp_db):
     assert client.post("/auth/refresh").status_code == 401
 
 
+def test_a_failed_refresh_clears_the_cookie():
+    client.cookies.set("refresh_token", "not-a-token", path="/auth")
+    r = client.post("/auth/refresh")
+    assert r.status_code == 401 and r.json() == {"detail": "please log in again"}
+    cookie = r.headers["set-cookie"].lower()
+    assert "refresh_token=" in cookie and "max-age=0" in cookie and "path=/auth" in cookie
+
+
 def test_logout_revokes_the_token():
     login()
     assert client.post("/auth/logout").status_code == 204

@@ -66,9 +66,10 @@ def refresh(request: Request, response: Response, db: Session = Depends(get_db))
     """Trade the refresh cookie for a new access token (and a new cookie). The page calls this on load and when a token runs out."""
     try:
         user, new_raw = rotate_refresh(db, request.cookies.get(REFRESH_COOKIE))
-    except HTTPException:
-        response.delete_cookie(REFRESH_COOKIE, path="/auth")
-        raise
+    except HTTPException:  # built by hand: headers set on the injected `response` are dropped when an HTTPException is raised
+        refused = JSONResponse({"detail": "please log in again"}, status_code=401)
+        refused.delete_cookie(REFRESH_COOKIE, path="/auth")
+        return refused
     set_refresh_cookie(response, request, new_raw)
     return TokenOut(access_token=make_token(user), username=user.username, expires_in=settings.ACCESS_TOKEN_MINUTES * 60)
 
