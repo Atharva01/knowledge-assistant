@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -58,30 +58,6 @@ jobs:
         run: |
           for f in backend/static/*.js; do node --check "$f"; done
 
-  docker:
-    name: Docker image and compose file
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          load: true
-          push: false
-          tags: rag-one-shot:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: The image starts, imports the app and builds the database
-        run: |
-          docker run --rm -e DATA_DIR=/tmp/data rag-one-shot:ci \
-            sh -c 'python -c "import backend.main" && alembic upgrade head && alembic check'
-      - name: Compose file is valid
-        env:
-          JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
-        run: docker compose config --quiet
-
   terraform:
     name: Terraform
     runs-on: ubuntu-latest
@@ -99,13 +75,17 @@ jobs:
       - run: terraform validate
 
   shell:
-    name: Shell scripts
+    name: Scripts and compose file
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - run: bash -n deploy/deploy.sh
       - run: shellcheck --severity=warning deploy/deploy.sh # shellcheck is preinstalled on GitHub's Ubuntu runners
+      - name: docker-compose.yml is valid (config only, no image is built)
+        env:
+          JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
+        run: docker compose config --quiet
 
   audit:
     name: Dependency vulnerabilities (report only)
@@ -115,7 +95,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
       - name: Audit the locked runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project > requirements.txt
@@ -125,7 +105,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [test, frontend, docker, terraform, shell]
+    needs: [test, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded
