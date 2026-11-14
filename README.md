@@ -10,7 +10,7 @@ uv sync
 ollama pull nomic-embed-text:v1.5          # embeddings
 echo DEEPSEEK_API_KEY=... > .env          # answers
 echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
-python -m app.ingest docs/raw/paper.pdf   # PDFs are copied to docs/raw, markdown goes to docs/processed
+python -m app.ingest docs/raw/paper.pdf   # command-line ingest into the legacy shared collection (users upload in the page instead)
 python -m backend.create_user alice       # create an account from the command line 
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
 ```
@@ -31,19 +31,27 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /threads` | conversations seen so far, newest first |
 | `DELETE /threads/{id}` | delete a conversation: list entry, saved transcript and the agent's memory of it |
 | `GET /threads/{id}/messages` | the saved transcript (questions and answers as the person saw them) |
-| `GET/POST/DELETE /documents` | list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
+| `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
 | `GET /health` | liveness |
 
 ## Databases
 
 | File | Owner | Holds |
 |---|---|---|
-| `chroma_db/` | Chroma | chunks and embeddings |
+| `chroma_db/` | Chroma | chunks and embeddings: one collection per user (`docs_u<id>`), so a search can only ever see its owner's documents. `docs` is the legacy shared collection |
 | `agent_state.db` | LangGraph | conversation messages per thread |
-| `app.db` | SQLAlchemy + Alembic | `users`, `threads` (owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) and `documents` tables |
+| `app.db` | SQLAlchemy + Alembic | `users`, `threads` and `documents` (each owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) tables |
 
 `app.db` is created and migrated at server start. After changing `backend/models.py`:
 `alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).
+
+### Documents are per user
+
+Each account has its own library: its own Chroma collection, and its own folders `docs/raw/u<id>/` and `docs/processed/u<id>/`. New accounts start empty. The agent learns whose documents to search from the logged-in user (set server-side in the run's config, `app/owner.py`), and a run without a user fails instead of falling back to shared data. Documents ingested before accounts existed stay in the legacy shared collection, invisible to everyone, until you give them to one account (stop the server first):
+
+```
+python -m backend.claim_documents <username>
+```
 
 ## Agent tools (`agent/tools.py`, all read-only)
 
