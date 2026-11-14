@@ -1,0 +1,300 @@
+"use strict";
+// Document chat page. Talks to /chat (AG-UI events over SSE), /threads and /documents. Needs markdown.js loaded first.
+const $ = (s) => document.querySelector(s);
+
+// ---------- small helpers ----------
+function store(key, val) { try { return val === undefined ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; } }
+function logout() { try { for (const k of ["token", "username", "thread"]) localStorage.removeItem(k); } catch {} location.replace("/login"); }  // the open thread belongs to this user
+if (!store("token")) logout(); // not logged in: go to the login page before doing anything else
+
+// every request carries the login token; a 401 (expired or invalid) sends the person back to log in
+async function authed(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${store("token")}` } });
+  if (res.status === 401) logout();
+  return res;
+}
+async function api(path, opts) {
+  const res = await authed(path, opts);
+  if (!res.ok) {
+    let detail = ""; try { detail = (await res.json()).detail || ""; } catch {}
+    throw new Error(`${res.status} ${typeof detail === "string" ? detail : "request failed"}`.trim());
+  }
+  return res.status === 204 ? null : res.json();
+}
+let toastTimer;
+function toast(message) {
+  $("#toast").textContent = message; $("#toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+}
+const later = window.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (f) => setTimeout(f, 16);
+
+// ---------- state ----------
+// items, in display order: {type:"user"|"bot", text} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
+const state = { thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set() };
+store("thread", state.thread);
+
+// ---------- what the agent did: friendly labels for its tools ----------
+const TOOLS = {
+  search_documents: { cat: "search", label: (a) => `Searching ${a.source || "your documents"} for “${a.query ?? ""}”` },
+  grep_document: { cat: "search", label: (a) => `Looking for “${a.pattern ?? ""}” in ${a.source ?? "a document"}` },
+  read_section: { cat: "read", label: (a) => `Reading “${a.heading ?? "a section"}” in ${a.source ?? "a document"}` },
+  read_neighbors: { cat: "read", label: (a) => `Reading around passage ${a.chunk_index ?? ""} of ${a.source ?? "a document"}` },
+  get_outline: { cat: "browse", label: (a) => `Opening the outline of ${a.source ?? "a document"}` },
+  list_documents: { cat: "browse", label: () => "Listing your documents" },
+};
+function parseArgs(call) { try { return JSON.parse(call.args || "{}"); } catch { return {}; } }
+function callLabel(call) {
+  const spec = TOOLS[call.name], text = spec ? spec.label(parseArgs(call)) : call.name;
+  return call.skipped ? `${text} (not run)` : text;
+}
+// the server's steps, shown as a status line while the agent works
+const STEPS = [["Prefetch", "Searching your documents"], ["SummarizationMiddleware", "Condensing earlier conversation"], ["model", "Thinking"]];
+
+// ---------- drawing ----------
+function itemHTML(item) {
+  switch (item.type) {
+    case "user": return `<div class="message user">${esc(item.text)}</div>`;
+    case "bot": return `<div class="message assistant"><div class="message-label"><span>✳</span> Assistant</div><div class="markdown">${markdown(item.text)}</div></div>`;
+    case "error": return `<div class="notice error">${esc(item.text)}</div>`;
+    case "note": return `<div class="notice">${esc(item.text)}</div>`;
+    case "activity": return `<div class="activity"><div class="activity-heading"><span>✳</span> Activity</div>${item.calls.map(callHTML).join("")}</div>`;
+  }
+  return "";
+}
+function callHTML(call) {
+  const spec = TOOLS[call.name], cat = spec ? spec.cat : "search";
+  const args = JSON.stringify(parseArgs(call), null, 2);
+  const result = call.done ? esc(call.result) : call.skipped ? "The question's tool-call limit was reached, so this call did not run." : "In progress…";
+  return `<div class="event cat-${cat} ${call.done ? "" : call.skipped ? "skipped" : "pending"}"><details data-call="${esc(call.id)}"${state.open.has(call.id) ? " open" : ""}>` +
+    `<summary>${esc(callLabel(call))}</summary><div class="caption">${esc(call.name)} · input</div><pre>${esc(args)}</pre><div class="caption">Result</div><pre>${result}</pre></details></div>`;
+}
+function render() {
+  const box = $("#scroll");
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 140; // follow the answer only if the reader is at the bottom
+  $("#messages").innerHTML = state.items.map(itemHTML).join("");
+  $("#run-status").innerHTML = state.status ? `<div class="working"><span class="spinner"></span> ${esc(state.status)}</div>` : "";
+  document.body.classList.toggle("has-messages", state.items.length > 0);
+  $("#breadcrumb").textContent = state.title || "New conversation";
+  if (stick) box.scrollTop = box.scrollHeight;
+  updateComposer();
+}
+let drawQueued = false;
+function draw() { if (drawQueued) return; drawQueued = true; later(() => { drawQueued = false; render(); }); } // many text deltas, one redraw per frame
+$("#messages").addEventListener("toggle", (e) => { // <details> toggle does not bubble: capture it so redraws keep open steps open
+  const id = e.target.dataset?.call; if (!id) return;
+  e.target.open ? state.open.add(id) : state.open.delete(id);
+}, true);
+
+function updateComposer() {
+  const running = !!state.running, send = $("#send");
+  send.textContent = running ? "■" : "↑"; send.classList.toggle("stop", running);
+  send.setAttribute("aria-label", running ? "Stop" : "Send question");
+  send.disabled = !running && !$("#prompt").value.trim();
+}
+function resize() { const t = $("#prompt"); t.style.height = "auto"; t.style.height = Math.min(200, t.scrollHeight) + "px"; }
+
+// ---------- AG-UI event -> state ----------
+function handleEvent(e, calls) {
+  const last = () => state.items[state.items.length - 1];
+  switch (e.type) {
+    case "STEP_STARTED": { const s = STEPS.find(([prefix]) => e.stepName.startsWith(prefix)); if (s) state.status = s[1]; break; }
+    case "TEXT_MESSAGE_START": state.items.push({ type: "bot", id: e.messageId, text: "" }); state.status = "Writing the answer"; break;
+    case "TEXT_MESSAGE_CONTENT": { const b = state.items.find((i) => i.id === e.messageId); if (b) b.text += e.delta; break; }
+    case "TOOL_CALL_START": {
+      if (last()?.type !== "activity") state.items.push({ type: "activity", calls: [] });
+      const call = { id: e.toolCallId, name: e.toolCallName, args: "", result: "", done: false, skipped: false };
+      last().calls.push(call); calls[call.id] = call; break;
+    }
+    case "TOOL_CALL_ARGS": if (calls[e.toolCallId]) calls[e.toolCallId].args += e.delta; break;
+    case "TOOL_CALL_RESULT": if (calls[e.toolCallId]) { calls[e.toolCallId].result = e.content || ""; calls[e.toolCallId].done = true; } break;
+    case "RUN_FINISHED": for (const c of Object.values(calls)) if (!c.done) c.skipped = true; break; // blocked by the tool-call limit: it never got a result
+    case "RUN_ERROR": state.items.push({ type: "error", text: "Error: " + e.message }); break;
+  }
+  draw();
+}
+
+async function ask(text, signal) {
+  const calls = {};
+  const body = {
+    threadId: state.thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {},
+    messages: [{ id: crypto.randomUUID(), role: "user", content: text }],
+  };
+  const res = await authed("/chat", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal });
+  if (!res.ok) throw new Error(`/chat returned ${res.status}`);
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) { // one SSE event per blank-line-separated block
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+      if (data) handleEvent(JSON.parse(data), calls);
+    }
+  }
+}
+
+async function submit() {
+  if (state.running) { state.running.abort(); return; } // the button is "stop" while a question is running
+  const text = $("#prompt").value.trim();
+  if (!text) return;
+  $("#prompt").value = ""; resize();
+  if (!state.items.length) state.title = text.slice(0, 60);
+  state.items.push({ type: "user", text });
+  state.running = new AbortController(); state.status = "Getting started"; render();
+  try { await ask(text, state.running.signal); }
+  catch (err) { state.items.push(err.name === "AbortError" ? { type: "note", text: "Stopped." } : { type: "error", text: String(err.message || err) }); }
+  for (const item of state.items) if (item.type === "activity") for (const c of item.calls) if (!c.done) c.skipped = true;
+  state.running = null; state.status = ""; render();
+  $("#prompt").focus(); loadThreads(); // a new conversation shows up after its first question
+}
+$("#composer").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+$("#prompt").addEventListener("input", () => { resize(); updateComposer(); });
+$("#prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+
+// ---------- conversations ----------
+const TRASH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg>';
+async function loadThreads() {
+  try { state.threads = await api("/threads"); } catch { state.threads = []; }
+  $("#history").innerHTML = state.threads.length ? state.threads.map((t) =>
+    `<div class="history-row ${t.id === state.thread ? "selected" : ""}"><button data-open="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button>` +
+    `<button class="delete-task" data-delete="${esc(t.id)}" aria-label="Delete ${esc(t.title)}" title="Delete conversation">${TRASH}</button></div>`).join("")
+    : '<div class="empty">Your conversations will appear here.</div>';
+}
+$("#history").addEventListener("click", (e) => {
+  const open = e.target.closest("[data-open]"), del = e.target.closest("[data-delete]");
+  if (open) openThread(open.dataset.open);
+  if (del) confirmDeleteThread(state.threads.find((t) => t.id === del.dataset.delete));
+});
+
+function stopRunning() { if (state.running) state.running.abort(); }
+async function openThread(id) {
+  stopRunning();
+  state.thread = id; store("thread", id); state.open.clear(); state.status = "";
+  state.title = state.threads.find((t) => t.id === id)?.title || "";
+  state.items = [];
+  try {
+    const msgs = await api(`/threads/${encodeURIComponent(id)}/messages`);
+    state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : "bot", text: m.content }));
+  } catch (err) { state.items = [{ type: "error", text: String(err.message || err) }]; }
+  render(); loadThreads(); closeSidebarIfNarrow();
+}
+function newThread() {
+  stopRunning();
+  state.thread = crypto.randomUUID(); store("thread", state.thread);
+  state.title = ""; state.items = []; state.status = ""; state.open.clear();
+  render(); loadThreads(); closeSidebarIfNarrow(); $("#prompt").focus();
+}
+function confirmDeleteThread(t) {
+  if (!t) return;
+  dialog("YOUR CONVERSATIONS", "Delete this conversation?",
+    `<p class="detail-text">Delete <strong>${esc(t.title)}</strong> and its saved messages? This cannot be undone.</p>` +
+    '<div class="detail-links"><button id="cancel-delete" type="button">Keep it</button><button id="confirm-delete" class="danger" type="button">Delete</button></div>');
+  $("#cancel-delete").onclick = () => $("#detail").close();
+  $("#confirm-delete").onclick = async () => {
+    $("#confirm-delete").disabled = true;
+    try { await api(`/threads/${encodeURIComponent(t.id)}`, { method: "DELETE" }); $("#detail").close(); if (t.id === state.thread) newThread(); else loadThreads(); }
+    catch (err) { toast(err.message); $("#confirm-delete").disabled = false; }
+  };
+}
+$("#new").addEventListener("click", newThread);
+
+// ---------- documents ----------
+function renderWelcome() {
+  const docs = state.docs, first = docs[0]?.source, last = docs[docs.length - 1]?.source;
+  const cards = docs.length ? [
+    ["▧", "What’s in my library?", "Get a short description of every document.", "List my documents and what each one is about."],
+    ["◈", "Summarise a document", first, `Give me a short summary of ${first}.`],
+    ["✓", "Find the key results", last, `What are the key results or numbers reported in ${last}?`],
+  ] : [["＋", "Add your first document", "Upload a PDF to start asking questions.", null]];
+  $("#starters").innerHTML = cards.map(([icon, title, detail, prompt], i) =>
+    `<button type="button" data-starter="${i}"><span class="starter-icon">${icon}</span><strong>${esc(title)}</strong><small>${esc(detail)}</small></button>`).join("");
+  $("#starters").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const prompt = cards[+b.dataset.starter][3];
+    if (!prompt) return showDocuments();
+    $("#prompt").value = prompt; resize(); updateComposer(); $("#prompt").focus();
+  }));
+}
+async function loadDocs() {
+  try { state.docs = await api("/documents"); } catch (err) { toast(`Could not load documents: ${err.message}`); state.docs = []; }
+  $("#doc-count").textContent = state.docs.length ? `· ${state.docs.length}` : "";
+  renderWelcome();
+  if ($("#doc-list")) fillDocList();
+}
+function dialog(kicker, title, body) {
+  $("#detail-kicker").textContent = kicker; $("#detail-title").textContent = title; $("#detail-body").innerHTML = body;
+  if (!$("#detail").open) $("#detail").showModal();
+}
+function fillDocList() {
+  $("#doc-list").innerHTML = state.docs.length ? state.docs.map((d, i) =>
+    `<div class="doc-row"><span class="file-icon">▧</span><div>${esc(d.source)}<small>${d.n_chunks} passages</small></div>` +
+    `<button class="quiet" data-doc-delete="${i}" aria-label="Delete ${esc(d.source)}" title="Delete document">${TRASH}</button></div>`).join("")
+    : '<div class="empty">No documents yet.</div>';
+  $("#doc-list").querySelectorAll("[data-doc-delete]").forEach((b) => b.addEventListener("click", () => confirmDeleteDoc(state.docs[+b.dataset.docDelete])));
+}
+function showDocuments() {
+  dialog("YOUR LIBRARY", "Documents",
+    '<div class="dropzone" id="drop">Drop PDFs here or<button id="pick" type="button">Choose files</button></div><div id="upload-log"></div><div class="doc-list" id="doc-list"></div>' +
+    '<input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>');
+  fillDocList();
+  $("#pick").onclick = () => $("#file").click();
+  $("#file").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) upload(fs); };
+  const drop = $("#drop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => {
+    e.preventDefault(); drop.classList.remove("over");
+    const fs = [...e.dataTransfer.files].filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    if (fs.length) upload(fs);
+  };
+}
+function confirmDeleteDoc(d) {
+  dialog("YOUR LIBRARY", "Delete this document?",
+    `<p class="detail-text">Remove <strong>${esc(d.source)}</strong> from the index? The original PDF stays in docs/raw.</p>` +
+    '<div class="detail-links"><button id="cancel-delete" type="button">Keep it</button><button id="confirm-delete" class="danger" type="button">Delete</button></div>');
+  $("#cancel-delete").onclick = showDocuments;
+  $("#confirm-delete").onclick = async () => {
+    $("#confirm-delete").disabled = true;
+    try { await api(`/documents/${encodeURIComponent(d.doc_hash)}`, { method: "DELETE" }); await loadDocs(); showDocuments(); }
+    catch (err) { toast(err.message); $("#confirm-delete").disabled = false; }
+  };
+}
+async function upload(files) {
+  $("#pick").disabled = true;
+  for (const f of files) {
+    const line = document.createElement("div"); line.className = "upload-line";
+    line.textContent = `Ingesting ${f.name}… (reading, chunking and embedding; large PDFs take a minute)`;
+    $("#upload-log")?.prepend(line);
+    const fd = new FormData(); fd.append("file", f);
+    try {
+      const r = await api("/documents", { method: "POST", body: fd });
+      line.textContent = r.status === "already_ingested" ? `${r.source}: already ingested` : `${r.source}: ingested, ${r.chunks} passages`;
+    } catch (err) { line.classList.add("error"); line.textContent = `${f.name}: ${err.message}`; }
+    await loadDocs();
+  }
+  if ($("#pick")) $("#pick").disabled = false;
+}
+$("#docs-button").addEventListener("click", showDocuments);
+$("#close-detail").addEventListener("click", () => $("#detail").close());
+$("#detail").addEventListener("click", (e) => { if (e.target === $("#detail")) $("#detail").close(); }); // a click on the backdrop
+
+// ---------- sidebar ----------
+const narrow = () => window.matchMedia("(max-width: 900px)").matches;
+function closeSidebarIfNarrow() { if (narrow()) setSidebar(false); }
+function setSidebar(open) {
+  document.body.classList.toggle("collapsed", !open);
+  $("#toggle").setAttribute("aria-expanded", String(open));
+  $("#toggle").title = open ? "Hide sidebar" : "Show sidebar";
+  if (!narrow()) store("sidebar", open ? "open" : "closed");
+}
+$("#toggle").addEventListener("click", () => setSidebar(document.body.classList.contains("collapsed")));
+$("#scrim").addEventListener("click", () => setSidebar(false));
+setSidebar(narrow() ? false : store("sidebar") !== "closed");
+
+$("#who").textContent = store("username") || "";
+$("#logout").addEventListener("click", logout);
+
+// ---------- start ----------
+(async () => { await loadDocs(); await loadThreads(); await openThread(state.thread); })();

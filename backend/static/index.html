@@ -4,358 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Document chat</title>
-<style>
-  :root { --bg:#fafafa; --fg:#1b1b1b; --muted:#6b6b6b; --card:#fff; --line:#ddd; --accent:#2457d6; --user:#e8eefc; --danger:#c0392b; --code:#f0f0f0; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#16181c; --fg:#e8e8e8; --muted:#9a9a9a; --card:#1f2228; --line:#33363d; --accent:#7ba3ff; --user:#26324d; --danger:#ff7b6b; --code:#2a2e36; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; height:100dvh; display:flex; }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; display:flex; justify-content:space-between; align-items:center; }
-  button { font:inherit; cursor:pointer; }
-  button:disabled { opacity:.5; cursor:default; }
-  .ghost { background:none; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font-size:13px; }
-  .ghost:hover:not(:disabled) { color:var(--fg); }
-
-  nav { width:280px; flex:none; background:var(--card); padding:16px; overflow:auto; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:20px; }
-  main { flex:1; display:flex; flex-direction:column; min-width:0; }
-  body.collapsed nav { display:none; }
-  #top { display:flex; align-items:center; gap:10px; padding:8px 16px; border-bottom:1px solid var(--line); font-weight:600; }
-  #toggle { font-size:16px; line-height:1; padding:4px 9px; }
-
-  .item { display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:6px; font-size:13px; cursor:default; }
-  .item .name { flex:1; min-width:0; overflow-wrap:anywhere; }
-  .item small { color:var(--muted); white-space:nowrap; }
-  .item .x { background:none; border:0; color:var(--muted); padding:0 4px; font-size:16px; line-height:1; }
-  .item .x:hover { color:var(--danger); }
-  .thread { cursor:pointer; }
-  .thread:hover, .thread.active { background:var(--user); }
-  .hint { color:var(--muted); font-size:13px; padding:4px 8px; }
-  .status { font-size:12px; padding:2px 8px; color:var(--muted); overflow-wrap:anywhere; }
-  .status.error { color:var(--danger); }
-  #drop.over { outline:2px dashed var(--accent); outline-offset:2px; }
-
-  #log { flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
-  .msg { max-width:760px; padding:10px 14px; border-radius:10px; overflow-wrap:anywhere; }
-  .user { align-self:flex-end; background:var(--user); white-space:pre-wrap; }
-  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
-  .bot p { margin:0 0 8px; } .bot p:last-child, .bot ul:last-child { margin-bottom:0; }
-  .bot ul { margin:0 0 8px; padding-left:20px; }
-  .bot h4 { margin:8px 0 4px; }
-  .bot code { background:var(--code); border-radius:4px; padding:1px 4px; font-size:.92em; }
-  .tablewrap { overflow-x:auto; margin:4px 0 10px; border:1px solid var(--line); border-radius:8px; }
-  .bot table { border-collapse:collapse; width:100%; font-size:13px; }
-  .bot th, .bot td { padding:6px 12px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .bot th { background:var(--code); font-weight:600; }
-  .bot tbody tr:last-child td { border-bottom:0; }
-  .bot tbody tr:nth-child(even) { background:var(--bg); }
-  .bot pre { background:var(--code); border-radius:6px; padding:8px 10px; overflow:auto; margin:0 0 8px; }
-  .bot pre code { padding:0; background:none; }
-  .tool { align-self:flex-start; max-width:760px; font-size:13px; color:var(--muted); border:1px dashed var(--line); border-radius:8px; padding:4px 10px; }
-  .tool summary { cursor:pointer; overflow-wrap:anywhere; }
-  .tool pre { white-space:pre-wrap; margin:6px 0 2px; max-height:240px; overflow:auto; color:var(--fg); }
-  .tool.done summary::before { content:"\2713 "; color:var(--accent); }
-  .tool:not(.done) summary::before { content:"\2026 "; }
-  .tool.skipped summary::before { content:"\2717 "; }
-  .err { align-self:flex-start; color:var(--danger); }
-  .empty { margin:auto; text-align:center; color:var(--muted); max-width:380px; }
-
-  form { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); }
-  #q { flex:1; padding:10px 12px; font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:8px; }
-  #send { padding:10px 18px; color:#fff; background:var(--accent); border:0; border-radius:8px; }
-  #send.stop { background:var(--danger); }
-
-  @media (max-width: 900px) {
-    body { flex-direction:column; overflow:auto; height:auto; min-height:100dvh; }
-    nav { width:auto; border:0; border-bottom:1px solid var(--line); }
-    main { min-height:70dvh; }
-  }
-</style>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<nav id="side">
-  <section id="drop">
-    <h2>Documents <button class="ghost" id="upload-btn" type="button">+ Upload PDF</button></h2>
-    <input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
-    <div id="docs"></div>
-    <div id="upload-status"></div>
-  </section>
-  <section>
-    <h2>Conversations <button class="ghost" id="new" type="button">+ New</button></h2>
-    <div id="threads"></div>
-  </section>
-</nav>
-<main>
-  <header id="top">
-    <button class="ghost" id="toggle" type="button" aria-controls="side" aria-expanded="true" title="Hide sidebar">&#9776;</button>
-    <span style="flex:1">Document chat</span>
-    <small id="who" style="color:var(--muted);font-weight:400"></small>
-    <button class="ghost" id="logout" type="button">Log out</button>
-  </header>
-  <div id="log"></div>
-  <form id="form">
-    <input id="q" placeholder="Ask about your documents" autocomplete="off" autofocus>
-    <button id="send">Send</button>
-  </form>
-</main>
-<script>
-const $ = (id) => document.getElementById(id);
-const log = $("log"), docsEl = $("docs"), threadsEl = $("threads");
-const form = $("form"), input = $("q"), send = $("send");
-
-// ---------- small helpers ----------
-function store(key, val) { try { return val === undefined ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; } }
-function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function logout() { try { for (const k of ["token", "username", "thread"]) localStorage.removeItem(k); } catch {}  // the open thread belongs to this user location.replace("/login"); }
-if (!store("token")) logout();  // not logged in: go to the login page before doing anything else
-// every request carries the login token; a 401 (expired or invalid) sends the person back to log in
-async function authed(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${store("token")}` } });
-  if (res.status === 401) logout();
-  return res;
-}
-async function api(path, opts) {
-  const res = await authed(path, opts);
-  if (!res.ok) {
-    let detail = ""; try { detail = (await res.json()).detail || ""; } catch {}
-    throw new Error(`${res.status} ${typeof detail === "string" ? detail : "request failed"}`.trim());
-  }
-  return res.status === 204 ? null : res.json();
-}
-
-// Markdown: only what answers use (bold, code, lists, headings, paragraphs). Everything is HTML-escaped first, so it is safe.
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const inline = (s) => s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-const isRow = (l) => l.trim().startsWith("|");
-const isSep = (l) => l.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
-const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
-function table(rows, sep) {  // rows[0] is the header; `sep` is the |---|:---:| line that sets column alignment
-  const align = cells(sep).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : ""));
-  const row = (cs, tag) => "<tr>" + cs.map((c, i) => `<${tag}${align[i] ? ` style="text-align:${align[i]}"` : ""}>${inline(c)}</${tag}>`).join("") + "</tr>";
-  const [head, ...body] = rows.map(cells);
-  return `<div class="tablewrap"><table><thead>${row(head, "th")}</thead><tbody>${body.map((r) => row(r, "td")).join("")}</tbody></table></div>`;
-}
-function blocks(text) {
-  const out = []; let list = null;
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (isRow(line) && i + 1 < lines.length && isSep(lines[i + 1])) {  // a table: header row, separator row, then body rows
-      list = null;
-      const rows = [line]; let j = i + 2;
-      while (j < lines.length && isRow(lines[j])) rows.push(lines[j++]);
-      out.push(table(rows, lines[i + 1])); i = j - 1;
-      continue;
-    }
-    const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
-    if (li) { if (!list) { list = []; out.push(list); } list.push(inline(li[1])); continue; }
-    list = null;
-    if (!line.trim()) continue;
-    const h = line.match(/^#{1,6}\s+(.*)/);
-    out.push(h ? `<h4>${inline(h[1])}</h4>` : `<p>${inline(line)}</p>`);
-  }
-  return out.map((x) => Array.isArray(x) ? `<ul>${x.map((i) => `<li>${i}</li>`).join("")}</ul>` : x).join("");
-}
-function markdown(src) {
-  return esc(src).split("```").map((p, i) => i % 2 ? `<pre><code>${p.replace(/^\w*\n/, "")}</code></pre>` : blocks(p)).join("");
-}
-
-// ---------- chat log ----------
-function scroll() { log.scrollTop = log.scrollHeight; }
-function clearEmpty() { log.querySelector(".empty")?.remove(); }
-function addUser(text) { clearEmpty(); const e = node("div", "msg user", text); log.appendChild(e); scroll(); return e; }
-function addBot(text) {
-  clearEmpty();
-  const e = node("div", "msg bot"); e.raw = text || ""; e.innerHTML = markdown(e.raw);
-  log.appendChild(e); scroll(); return e;
-}
-function addError(text) { clearEmpty(); log.appendChild(node("div", "err", text)); scroll(); }
-function showEmpty() {
-  const hasDocs = docsEl.querySelector(".item");
-  const e = node("div", "empty");
-  e.textContent = hasDocs ? "Ask a question about the documents on the left." : "No documents yet. Upload a PDF on the left, then ask about it.";
-  log.replaceChildren(e);
-}
-
-// AG-UI event -> screen. Only the events this page shows are handled; unknown types are ignored on purpose.
-function makeHandler() {
-  const bubbles = {}, tools = {};
-  return (e) => {
-    switch (e.type) {
-      case "TEXT_MESSAGE_START": bubbles[e.messageId] = addBot(""); break;
-      case "TEXT_MESSAGE_CONTENT": {
-        const b = bubbles[e.messageId];
-        if (b) { b.raw += e.delta; b.innerHTML = markdown(b.raw); scroll(); }
-        break;
-      }
-      case "TOOL_CALL_START": {
-        clearEmpty();
-        const el = node("details", "tool"), summary = node("summary", "", e.toolCallName);
-        el.appendChild(summary); log.appendChild(el); scroll();
-        tools[e.toolCallId] = { el, summary, name: e.toolCallName, args: "" };
-        break;
-      }
-      case "TOOL_CALL_ARGS": if (tools[e.toolCallId]) tools[e.toolCallId].args += e.delta; break;
-      case "TOOL_CALL_END": {
-        const t = tools[e.toolCallId]; if (!t) break;
-        try { t.summary.textContent = `${t.name}(${Object.values(JSON.parse(t.args || "{}")).join(", ")})`; } catch {}
-        break;
-      }
-      case "TOOL_CALL_RESULT": {
-        const t = tools[e.toolCallId]; if (!t) break;
-        t.el.classList.add("done"); t.el.appendChild(node("pre", "", e.content || ""));
-        break;
-      }
-      case "RUN_FINISHED":  // a call blocked by the server's tool-call limit never gets a result: show it as not run
-        for (const t of Object.values(tools)) {
-          if (!t.el.classList.contains("done")) { t.el.classList.add("skipped"); t.summary.textContent += " (not run)"; }
-        }
-        break;
-      case "RUN_ERROR": addError("Error: " + e.message); break;
-    }
-  };
-}
-
-// ---------- threads ----------
-let thread = store("thread") || crypto.randomUUID();
-store("thread", thread);
-let running = null;  // AbortController of the question in flight
-
-async function loadThreads() {
-  let list = [];
-  try { list = await api("/threads"); } catch {}
-  threadsEl.replaceChildren();
-  if (!list.length) threadsEl.appendChild(node("div", "hint", "none yet"));
-  for (const t of list) {
-    const row = node("div", "item thread" + (t.id === thread ? " active" : ""));
-    row.appendChild(node("span", "name", t.title));
-    row.title = new Date(t.created_at).toLocaleString();
-    row.addEventListener("click", () => openThread(t.id));
-    threadsEl.appendChild(row);
-  }
-}
-
-async function openThread(id) {
-  if (running) running.abort();
-  thread = id; store("thread", id);
-  log.replaceChildren();
-  try {
-    const msgs = await api(`/threads/${encodeURIComponent(id)}/messages`);
-    for (const m of msgs) m.role === "user" ? addUser(m.content) : addBot(m.content);
-  } catch (err) { addError(String(err.message || err)); }
-  if (!log.children.length) showEmpty();
-  loadThreads();
-}
-
-$("new").addEventListener("click", () => {
-  if (running) running.abort();
-  thread = crypto.randomUUID(); store("thread", thread);
-  showEmpty(); loadThreads();
-});
-
-// ---------- asking ----------
-async function ask(text, signal) {
-  const handle = makeHandler();
-  const body = {
-    threadId: thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {},
-    messages: [{ id: crypto.randomUUID(), role: "user", content: text }],
-  };
-  const res = await authed("/chat", {
-    method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal,
-  });
-  if (!res.ok) throw new Error(`/chat returned ${res.status}`);
-  const reader = res.body.getReader(), decoder = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf("\n\n")) >= 0) {  // one SSE event per blank-line-separated block
-      const block = buf.slice(0, i); buf = buf.slice(i + 2);
-      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
-      if (data) handle(JSON.parse(data));
-    }
-  }
-}
-
-function setRunning(on) { send.textContent = on ? "Stop" : "Send"; send.classList.toggle("stop", on); }
-
-form.addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  if (running) { running.abort(); return; }  // the button is "Stop" while a question is running
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  addUser(text);
-  running = new AbortController(); setRunning(true);
-  try { await ask(text, running.signal); }
-  catch (err) { if (err.name !== "AbortError") addError(String(err.message || err)); else addError("Stopped."); }
-  running = null; setRunning(false); input.focus();
-  loadThreads();  // a new conversation shows up after its first question
-});
-
-// ---------- documents ----------
-async function loadDocs() {
-  let list = [];
-  try { list = await api("/documents"); } catch (err) { docsEl.replaceChildren(node("div", "status error", String(err.message))); return; }
-  docsEl.replaceChildren();
-  if (!list.length) docsEl.appendChild(node("div", "hint", "No documents yet"));
-  for (const d of list) {
-    const row = node("div", "item");
-    row.appendChild(node("span", "name", d.source));
-    row.appendChild(node("small", "", `${d.n_chunks} passages`));
-    const x = node("button", "x", "×"); x.title = "Delete document";
-    x.addEventListener("click", async () => {
-      if (!confirm(`Delete "${d.source}" from the index? The original PDF stays in docs/raw.`)) return;
-      try { await api(`/documents/${encodeURIComponent(d.doc_hash)}`, { method: "DELETE" }); } catch (err) { alert(err.message); }
-      loadDocs();
-    });
-    row.appendChild(x); docsEl.appendChild(row);
-  }
-  if (!log.children.length || log.querySelector(".empty")) showEmpty();
-}
-
-async function upload(files) {
-  const box = $("upload-status"); $("upload-btn").disabled = true;
-  for (const f of files) {
-    const line = node("div", "status", `Ingesting ${f.name}… (reading, chunking and embedding; large PDFs take a minute)`);
-    box.replaceChildren(line);
-    const fd = new FormData(); fd.append("file", f);
-    try {
-      const r = await api("/documents", { method: "POST", body: fd });
-      line.textContent = r.status === "already_ingested" ? `${r.source}: already ingested` : `${r.source}: ingested, ${r.chunks} passages`;
-    } catch (err) { line.className = "status error"; line.textContent = `${f.name}: ${err.message}`; }
-    await loadDocs();
-  }
-  $("upload-btn").disabled = false;
-}
-$("upload-btn").addEventListener("click", () => $("file").click());
-$("file").addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) upload(fs); });
-const drop = $("drop");
-drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-drop.addEventListener("drop", (e) => {
-  e.preventDefault(); drop.classList.remove("over");
-  const fs = [...e.dataTransfer.files].filter((f) => f.name.toLowerCase().endsWith(".pdf"));
-  if (fs.length) upload(fs);
-});
-
-// ---------- sidebar toggle ----------
-function setSidebar(open) {
-  document.body.classList.toggle("collapsed", !open);
-  $("toggle").setAttribute("aria-expanded", String(open));
-  $("toggle").title = open ? "Hide sidebar" : "Show sidebar";
-  store("sidebar", open ? "open" : "closed");
-}
-$("toggle").addEventListener("click", () => setSidebar(document.body.classList.contains("collapsed")));
-setSidebar(store("sidebar") !== "closed");
-
-$("who").textContent = store("username") || "";
-$("logout").addEventListener("click", logout);
-
-// ---------- start ----------
-(async () => { await loadDocs(); await openThread(thread); })();
-</script>
+<div class="shell">
+  <aside class="sidebar" id="side">
+    <a class="brand" href="/"><span>✳</span>Document chat</a>
+    <button id="new" class="new-task" type="button"><span>＋</span> New conversation</button>
+    <div class="sidebar-label">YOUR CONVERSATIONS</div>
+    <nav id="history" aria-label="Conversations"></nav>
+    <div class="sidebar-bottom"><span id="who"></span><button class="quiet" id="logout" type="button">Log out</button></div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main>
+    <header>
+      <button class="icon-button" id="toggle" type="button" aria-controls="side" aria-expanded="true" title="Hide sidebar">&#9776;</button>
+      <span id="breadcrumb">New conversation</span>
+      <button class="outline" id="docs-button" type="button">Documents <span id="doc-count"></span></button>
+    </header>
+    <div class="conversation" id="scroll">
+      <section id="welcome">
+        <div class="eyebrow">YOUR DOCUMENTS, ANSWERED</div>
+        <h1>What would you like to know?</h1>
+        <p class="subtitle">Ask about the PDFs in your library. Answers cite the file and section they came from.</p>
+        <div id="starters"></div>
+      </section>
+      <div id="messages" aria-live="polite"></div>
+      <div id="run-status" role="status"></div>
+    </div>
+    <div class="composer-wrap">
+      <form id="composer">
+        <textarea id="prompt" aria-label="Your question" placeholder="Ask about your documents" rows="2" maxlength="4000" autofocus></textarea>
+        <div class="composer-bottom"><span>Enter to send · Shift+Enter for a new line</span><button type="submit" id="send" aria-label="Send question" disabled>↑</button></div>
+      </form>
+    </div>
+  </main>
+</div>
+<dialog id="detail">
+  <div class="dialog-heading"><div><span id="detail-kicker" class="eyebrow"></span><h2 id="detail-title"></h2></div><button id="close-detail" class="icon-button" type="button" aria-label="Close">×</button></div>
+  <div id="detail-body"></div>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="/static/markdown.js"></script>
+<script src="/static/app.js"></script>
 </body>
 </html>
