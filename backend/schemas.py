@@ -92,6 +92,7 @@ class MessageOut(BaseModel):
 
 
 class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     """One upload being ingested in the background; the page polls GET /documents/jobs for these."""
     id: str
     source: str

@@ -163,10 +163,8 @@ def test_job_percent_follows_the_stages_and_never_goes_backwards(monkeypatch):
     def slow(p, owner=None, progress=None):
         for stage, done, total in [("reading", 1, 4), ("reading", 4, 4), ("reading", 3, 4), ("embedding", 0, 2), ("embedding", 2, 2)]:
             progress(stage, done, total)
-            seen.append(next(iter(documents._jobs.values())).percent)
+            seen.append(progress.__self__.percent)  # progress is the job's own bound method
         return 2
-
-    from backend.routes import documents
 
     monkeypatch.setattr(ingest, "ingest", slow)
     client.post("/documents", files={"file": ("a.pdf", b"%PDF-fake", "application/pdf")})

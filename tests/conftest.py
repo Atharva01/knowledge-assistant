@@ -72,13 +72,6 @@ def settle(client, timeout=10):
 
 
 @pytest.fixture(autouse=True)
-def _no_old_jobs():
-    from backend.routes import documents
-
-    documents._jobs.clear()  # jobs are kept per user id, and every test's user is id 1
-
-
-@pytest.fixture(autouse=True)
 def tester(_tmp_db, monkeypatch):
     """Every test is logged in as the user 'tester' unless it removes the override (tests/test_auth.py does)."""
     from backend.auth import current_user, hash_password
