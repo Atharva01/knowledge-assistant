@@ -109,10 +109,10 @@ def test_an_agent_run_without_a_user_fails_loudly(store, fake_rerank, tmp_path):
 
 
 def test_migration_keeps_existing_document_rows_as_legacy(tmp_path):
-    from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, text
 
+    from alembic import command
     from app import settings
 
     cfg = Config(str(settings.ROOT / "alembic.ini"))

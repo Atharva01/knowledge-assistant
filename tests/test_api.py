@@ -1,4 +1,3 @@
-import pytest
 from conftest import settle
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
