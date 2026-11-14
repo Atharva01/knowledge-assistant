@@ -1,20 +1,20 @@
-/* Document chat. Warm, quiet, editorial. Every colour is a token so dark mode is only a second palette. */
+/* Document chat. Cool slate and teal, quiet and technical. Every colour is a token so dark mode is only a second palette. */
 :root {
-  --bg: #fbfaf7; --fg: #292b28; --muted: #85857b; --faint: #a5a297;
-  --side: #f0efe9; --card: #fffefb; --line: #e4e2db; --line-strong: #d6d3c8; --hover: #e5e3da;
-  --user: #eeece5; --code: #eeeee8;
-  --accent: #b77458; --accent-hover: #9c5e46; --accent-soft: #f0e7df; --on-accent: #fff;
-  --danger: #a44331; --danger-soft: #f8eee8; --danger-line: #ead4c8;
+  --bg: #f6f8f9; --fg: #1b2428; --muted: #64727a; --faint: #93a1a8;
+  --side: #edf1f3; --card: #ffffff; --line: #dce3e7; --line-strong: #c8d2d8; --hover: #e2e8ec;
+  --user: #e7eef1; --code: #eaeff2;
+  --accent: #0e7c86; --accent-hover: #0a636b; --accent-soft: #dcf0f1; --on-accent: #fff;
+  --danger: #b3382c; --danger-soft: #fbecea; --danger-line: #efcdc8;
   --c-search: #3976de; --c-read: #30986a; --c-browse: #8964c4; --c-limit: #de7656;
-  --serif: Georgia, 'Times New Roman', serif;
+  --display: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1a1917; --fg: #e6e4de; --muted: #9b988f; --faint: #77746c;
-    --side: #211f1d; --card: #23211f; --line: #34312d; --line-strong: #4a4640; --hover: #2e2b28;
-    --user: #2c2926; --code: #2a2724;
-    --accent: #d08a6e; --accent-hover: #e0a088; --accent-soft: #33291f; --on-accent: #1a1917;
-    --danger: #e58f7b; --danger-soft: #34231e; --danger-line: #5a3a30;
+    --bg: #0f1519; --fg: #e3eaed; --muted: #8fa0a8; --faint: #67777f;
+    --side: #141c21; --card: #182026; --line: #26323a; --line-strong: #34444e; --hover: #1f2a31;
+    --user: #1c272e; --code: #1a242a;
+    --accent: #4fc3cc; --accent-hover: #7ad5dc; --accent-soft: #14343a; --on-accent: #0f1519;
+    --danger: #f08a7d; --danger-soft: #2e1c1a; --danger-line: #5a3430;
     --c-search: #6e9cf0; --c-read: #5cc096; --c-browse: #b296e0; --c-limit: #ee9578;
   }
 }
@@ -38,8 +38,8 @@ small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); 
 .shell { display: flex; height: 100dvh; }
 .sidebar { width: 252px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 22px 14px 14px; display: flex; flex-direction: column; }
 body.collapsed .sidebar { display: none; }
-.brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 24px; font: 400 21px var(--serif); color: inherit; text-decoration: none; letter-spacing: -.3px; }
-.brand span { color: var(--accent); font-size: 24px; }
+.brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 24px; font: 600 18px var(--display); color: inherit; text-decoration: none; letter-spacing: -.2px; }
+.brand span { color: var(--accent); font-size: 22px; }
 .new-task { display: flex; align-items: center; gap: 10px; text-align: left; }
 .new-task span { font-size: 19px; line-height: 14px; }
 .sidebar-label { font-size: 10px; font-weight: 600; letter-spacing: 1.3px; color: var(--muted); margin: 28px 12px 10px; }
@@ -64,7 +64,7 @@ header { height: 64px; flex: none; padding: 0 22px; display: flex; align-items: 
 #welcome { width: 100%; max-width: 760px; margin: auto auto 0; padding: 40px 0 24px; }
 body.has-messages #welcome { display: none; }
 .eyebrow { font-size: 10px; letter-spacing: 1.7px; color: var(--accent); font-weight: 600; }
-h1 { font: 400 40px var(--serif); letter-spacing: -1.2px; margin: 16px 0 10px; }
+h1 { font: 600 34px var(--display); letter-spacing: -.8px; margin: 16px 0 10px; }
 .subtitle { color: var(--muted); line-height: 1.7; margin: 0 0 30px; }
 #starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 #starters button { text-align: left; padding: 18px 16px; background: var(--card); border-radius: 12px; min-height: 120px; display: flex; flex-direction: column; border-color: var(--line); }
@@ -122,7 +122,7 @@ body:not(.has-messages) #messages { padding: 0; }
 
 /* ---------- composer ---------- */
 .composer-wrap { flex: none; width: 100%; max-width: 792px; margin: 0 auto; padding: 0 16px 18px; }
-#composer { border: 1px solid var(--line-strong); border-radius: 16px; background: var(--card); padding: 14px 16px 10px; box-shadow: 0 3px 12px #4533180a; }
+#composer { border: 1px solid var(--line-strong); border-radius: 16px; background: var(--card); padding: 14px 16px 10px; box-shadow: 0 3px 12px #0f1f2a0a; }
 #composer:focus-within { border-color: var(--accent); }
 textarea { display: block; width: 100%; resize: none; border: 0; outline: none !important; background: transparent; color: inherit; line-height: 1.6; min-height: 52px; max-height: 200px; }
 textarea::placeholder { color: var(--faint); }
@@ -134,9 +134,9 @@ textarea::placeholder { color: var(--faint); }
 
 /* ---------- dialog, documents, toast ---------- */
 dialog { padding: 26px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); color: inherit; width: min(640px, 92vw); max-height: 85dvh; box-shadow: 0 30px 100px #23201833; }
-dialog::backdrop { background: #282b2466; backdrop-filter: blur(3px); }
+dialog::backdrop { background: #0b141866; backdrop-filter: blur(3px); }
 .dialog-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; margin-bottom: 18px; }
-.dialog-heading h2 { font: 400 24px var(--serif); margin: 8px 0 0; }
+.dialog-heading h2 { font: 600 22px var(--display); margin: 8px 0 0; }
 .dropzone { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 20px; text-align: center; color: var(--muted); font-size: 13px; }
 .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
 .dropzone button { margin-left: 6px; }
@@ -157,7 +157,7 @@ dialog::backdrop { background: #282b2466; backdrop-filter: blur(3px); }
 .doc-row small { margin-top: 2px; }
 .detail-text { font-size: 13px; line-height: 1.8; }
 .detail-links { margin-top: 20px; display: flex; gap: 10px; justify-content: flex-end; }
-#toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: #343a2e; color: #fff; padding: 12px 20px; border-radius: 10px; box-shadow: 0 8px 30px #0003; max-width: 500px; font-size: 12px; z-index: 10; }
+#toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: #1f2e35; color: #fff; padding: 12px 20px; border-radius: 10px; box-shadow: 0 8px 30px #0003; max-width: 500px; font-size: 12px; z-index: 10; }
 
 /* ---------- sign in ---------- */
 .auth { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
@@ -175,8 +175,8 @@ dialog::backdrop { background: #282b2466; backdrop-filter: blur(3px); }
   .starter-icon, #starters small { display: none; }
   h1 { font-size: 32px; }
   header { padding: 0 12px; }
-  .sidebar { position: fixed; z-index: 5; inset: 0 auto 0 0; box-shadow: 15px 0 50px #24251d22; }
-  body:not(.collapsed) .scrim { display: block; position: fixed; inset: 0; z-index: 4; background: #282b2455; }
+  .sidebar { position: fixed; z-index: 5; inset: 0 auto 0 0; box-shadow: 15px 0 50px #0b141822; }
+  body:not(.collapsed) .scrim { display: block; position: fixed; inset: 0; z-index: 4; background: #0b141855; }
   .history-row .delete-task { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
