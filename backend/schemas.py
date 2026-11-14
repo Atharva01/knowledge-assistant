@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -60,7 +60,7 @@ class ThreadOut(BaseModel):
     @field_validator("created_at")
     @classmethod
     def _utc(cls, v: datetime) -> datetime:  # SQLite drops the timezone on read; we always store UTC
-        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
 
 
 class MessageOut(BaseModel):

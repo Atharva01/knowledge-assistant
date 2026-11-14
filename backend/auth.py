@@ -6,7 +6,7 @@ import os
 import re
 import time
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from dotenv import load_dotenv
@@ -102,7 +102,7 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
 
 
 def make_token(user: User) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(hours=settings.JWT_TTL_HOURS)
+    expires = datetime.now(UTC) + timedelta(hours=settings.JWT_TTL_HOURS)
     return jwt.encode({"sub": str(user.id), "exp": expires}, secret(), algorithm="HS256")
 
 

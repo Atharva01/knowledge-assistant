@@ -3,9 +3,9 @@ Works whether or not sign-up is open."""
 import getpass
 import sys
 
-from alembic import command
 from alembic.config import Config
 
+from alembic import command
 from app import settings
 from backend.auth import UsernameTaken, create_user
 from backend.db import SessionLocal
