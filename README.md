@@ -17,6 +17,8 @@ uvicorn backend.main:app                  # one worker only (models in memory, C
 
 Sign-up on the login page is open: pick a username and password (the username is the only identity and is unique, case-insensitive). Every chat spends your LLM credits, so for a public deployment set `SIGNUP_CLOSED=true` in `.env` to switch it off and create accounts with the command above. Login and sign-up are limited to 10 attempts per 5 minutes per address. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
 
+Uploads must be real PDFs (the file's first bytes are checked) of at most 50 MB; set `MAX_UPLOAD_MB` in `.env` to change that. Larger files get a 413, other files a 415.
+
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API

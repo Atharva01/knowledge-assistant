@@ -1,3 +1,4 @@
+import logging
 import shutil
 import tempfile
 import threading
@@ -11,12 +12,15 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import ingest
+from app import ingest, settings
 from app.vectorstore import get_vector_store
 from backend.auth import current_user
 from backend.db import get_db, get_session_factory
 from backend.models import Document, User
 from backend.schemas import DocumentOut, JobOut
+
+log = logging.getLogger(__name__)
+READ_FAILED = "Could not read this PDF"  # what the user sees; the real exception goes to the log and documents.error
 
 # Every user has their own library: their own Chroma collection, PDFs and markdown (see app/vectorstore.py).
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -73,10 +77,10 @@ def run_job(job: Job, tmp: str, path: Path, doc_hash: str, factory: sessionmaker
     except FileExistsError as e:  # same file name already stored with different content
         finish(job, str(e))
     except Exception as e:  # Docling / embedding failure: keep a record of it too
-        message = f"{type(e).__name__}: {e}"[:500]
+        log.exception("ingest of %s failed", job.source)
         with factory() as db:
-            record(db, job.user_id, doc_hash, job.source, "failed", message)
-        finish(job, message)
+            record(db, job.user_id, doc_hash, job.source, "failed", f"{type(e).__name__}: {e}"[:500])
+        finish(job, READ_FAILED)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -106,10 +110,23 @@ def upload_document(
     name = Path(file.filename or "").name  # basename only: no path traversal; it becomes the stored `source`
     if not name.lower().endswith(".pdf"):
         raise HTTPException(415, "only .pdf files are supported")
+    head = file.file.read(5)
+    if head != b"%PDF-":  # the extension alone proves nothing
+        raise HTTPException(415, "this file is not a PDF")
     tmp = tempfile.mkdtemp()  # the job deletes it when it ends
     path = Path(tmp) / name
-    with open(path, "wb") as f:
-        shutil.copyfileobj(file.file, f)  # the upload is closed once this request ends, so it must be copied now
+    try:
+        with open(path, "wb") as f:  # the upload is closed once this request ends, so it must be copied now
+            f.write(head)
+            size = len(head)
+            while block := file.file.read(1 << 20):
+                size += len(block)
+                if size > settings.MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB")
+                f.write(block)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     job = Job(user_id=user.id, source=name)
     _jobs[job.id] = job
     _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)

@@ -3,8 +3,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from ag_ui_langgraph import LangGraphAgent
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from alembic import command
@@ -28,6 +28,18 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="RAG backend", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def cap_upload_size(request: Request, call_next):
+    """Refuse an oversized upload from its Content-Length header, before the body is read and spooled to disk."""
+    if request.method == "POST" and request.url.path == "/documents":
+        # + 1 MB: multipart framing around the file. Chunked requests carry no header; the route counts the bytes it copies.
+        if int(request.headers.get("content-length") or 0) > settings.MAX_UPLOAD_BYTES + (1 << 20):
+            return JSONResponse({"detail": f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB"}, status_code=413)
+    return await call_next(request)
+
+
 app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(ask.router)
