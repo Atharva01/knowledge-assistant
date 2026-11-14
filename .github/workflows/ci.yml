@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "integration/**"]
   pull_request:
   workflow_dispatch:
 
@@ -15,6 +15,22 @@ permissions:
   contents: read
 
 jobs:
+  # Only an integration/* or hotfix/* branch may open a pull request into main; everything else targets another branch in the tree.
+  branch-guard:
+    name: Branch flow
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Head branch is allowed to target main
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          case "$HEAD" in
+            integration/*|hotfix/*) ;;
+            ci/branch-flow) ;; # bootstrap: this PR installs the guard, so it passes once; delete this line after it merges
+            *) echo "::error::'$HEAD' cannot open a pull request into main. Target its parent branch (see the PR template), or use integration/* or hotfix/*."; exit 1 ;;
+          esac
+
   test:
     name: Tests and migrations
     runs-on: ubuntu-latest
@@ -130,7 +146,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [test, lockfile, frontend, terraform, shell]
+    needs: [branch-guard, test, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded

@@ -44,6 +44,8 @@ AGENT_SUMMARIZE_TOKENS = 30000  # conversation size that triggers summarising ol
 AGENT_KEEP_MESSAGES = 8  # newest messages kept verbatim when summarising
 CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # largest PDF one upload may carry, then 413
+
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300
 JWT_TTL_HOURS = 12  # how long a login lasts; the signing secret comes from the JWT_SECRET environment variable
