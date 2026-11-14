@@ -24,8 +24,9 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `POST /auth/login` | `{username, password}` returns a JWT (valid 12 hours); `GET /auth/me` returns the current user |
 | `POST /ask` | one-shot answer with sources (retrieve, then one LLM call) |
 | `POST /chat` | the agent, as AG-UI events (SSE). Body is the AG-UI `RunAgentInput` (`threadId`, `runId`, `messages`). Send only the new user message: the thread's history is kept server-side in `agent_state.db`. Reasoning events are filtered out |
-| `GET /` | the chat page (`backend/static/index.html`, talks to `/chat`) |
+| `GET /` | the chat page (`backend/static/`: `index.html`, `app.css`, `app.js`, `markdown.js`; plain files, no build step; talks to `/chat`). `GET /login` is the sign-in page |
 | `GET /threads` | conversations seen so far, newest first |
+| `DELETE /threads/{id}` | delete a conversation: list entry, saved transcript and the agent's memory of it |
 | `GET /threads/{id}/messages` | the saved transcript (questions and answers as the person saw them) |
 | `GET/POST/DELETE /documents` | list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
 | `GET /health` | liveness |
