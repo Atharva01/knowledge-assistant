@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend import quota
 from backend.auth import current_user
 from backend.db import get_session_factory
 from backend.models import Message, Thread, User
@@ -46,6 +47,7 @@ async def chat(
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
     with factory() as db:
+        quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept"))
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy

@@ -32,7 +32,7 @@ def test_password_hash_round_trip():
 def test_login_gives_a_token_that_opens_the_api(logged_out):
     res = login()
     assert res.status_code == 200 and res.json()["username"] == "tester"
-    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json() == {"username": "tester"}
+    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json()["username"] == "tester"
 
 
 def test_wrong_password_and_unknown_user_look_the_same(logged_out):
@@ -109,7 +109,7 @@ def test_signup_can_be_switched_off(logged_out, monkeypatch):
 def test_signup_creates_an_account_and_logs_in(signup_page):
     res = signup(username="  NewBie ")  # case and spaces do not matter
     assert res.status_code == 201 and res.json()["username"] == "newbie"
-    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json() == {"username": "newbie"}
+    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json()["username"] == "newbie"
     assert login("NEWBIE", "long enough pw").status_code == 200  # and the account works for ordinary login
 
 
