@@ -66,13 +66,18 @@ class Job:
             if not force and time.monotonic() - self._saved_at < 1:
                 return
             self._saved_at = time.monotonic()
-        with self.factory() as db:  # a short session of its own, so a long ingest never holds a transaction open
-            row = db.get(UploadJob, self.id) or UploadJob(id=self.id, user_id=self.user_id)
-            row.source, row.state, row.stage, row.done, row.total, row.percent = self.source, self.state, self.stage, self.done, self.total, self.percent
-            row.chunks, row.already_ingested, row.error = self.chunks, self.already_ingested, self.error
-            row.finished_at = datetime.now(UTC) if self.state in ("done", "failed") else None
-            db.add(row)
-            db.commit()
+        try:
+            with self.factory() as db:  # a short session of its own, so a long ingest never holds a transaction open
+                row = db.get(UploadJob, self.id) or UploadJob(id=self.id, user_id=self.user_id)
+                row.source, row.state, row.stage, row.done, row.total, row.percent = self.source, self.state, self.stage, self.done, self.total, self.percent
+                row.chunks, row.already_ingested, row.error = self.chunks, self.already_ingested, self.error
+                row.finished_at = datetime.now(UTC) if self.state in ("done", "failed") else None
+                db.add(row)
+                db.commit()
+        except Exception:
+            if force:  # start and end must be recorded
+                raise
+            log.warning("could not save progress of job %s", self.id, exc_info=True)  # a progress bar is not worth aborting the ingest (e.g. sqlite "database is locked")
 
 
 def finish(job: Job, error: str | None = None) -> None:

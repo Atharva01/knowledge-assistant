@@ -1,5 +1,6 @@
 import time
 
+import pytest
 from conftest import settle
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -72,3 +73,14 @@ def test_progress_writes_are_throttled_and_percent_never_goes_back(_tmp_db):
     job.update("reading", 100, 100)
     with _tmp_db() as db:
         assert db.get(UploadJob, job.id).percent == job.percent == 75
+
+
+def test_a_failed_progress_write_does_not_abort_the_ingest_but_a_failed_final_write_does():
+    def broken_factory():
+        raise RuntimeError("database is locked")
+
+    job = documents.Job(user_id=1, source="a.pdf", factory=broken_factory)
+    job.update("reading", 5, 100)  # runs inside the ingest: must carry on
+    assert job.percent > 0
+    with pytest.raises(RuntimeError):
+        job.save(force=True)  # start and end of a job must be recorded
