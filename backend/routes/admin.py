@@ -22,9 +22,13 @@ def change_user(db: Session, user: User, role: str | None = None, status: str | 
     """Shared by the API and the command line. The last active admin can be neither demoted nor disabled."""
     role, status = role or user.role, status or user.status
     leaves_admin_pool = user.role == "admin" and user.status == "active" and (role != "admin" or status != "active")
-    if leaves_admin_pool and active_admins(db) <= 1:
-        raise ValueError("this is the last active admin")
     user.role, user.status = role, status
+    # Write first, then count: the flush takes SQLite's write lock, so a concurrent change waits here and its count sees ours.
+    # (Counting before the write would let two admins demoting each other both see "2" and leave none.)
+    db.flush()
+    if leaves_admin_pool and active_admins(db) == 0:
+        db.rollback()
+        raise ValueError("this is the last active admin")
     db.commit()
 
 

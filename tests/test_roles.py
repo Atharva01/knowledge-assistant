@@ -73,6 +73,18 @@ def test_only_admins_reach_admin_routes_and_the_last_admin_is_protected(real_aut
         assert client.patch("/admin/users/999", json={"status": "active"}, headers=bearer(plain)).status_code == 404
 
 
+def test_a_demotion_that_would_leave_no_admin_is_rolled_back(_tmp_db):
+    """Two admins demoting each other: the second change is checked after the first one is written, so it is refused and undone."""
+    with _tmp_db() as first, _tmp_db() as second:
+        a, b = make(first, "alice", role="admin"), make(first, "bob", role="admin")
+        stale_b = second.get(User, b.id)  # the second request loaded its row before the first one wrote
+        change_user(first, a, role="user")
+        with pytest.raises(ValueError, match="last active admin"):
+            change_user(second, stale_b, status="disabled")
+        second.expire_all()
+        assert (stale_b.role, stale_b.status) == ("admin", "active")
+
+
 def test_admins_are_not_limited_by_quotas(_tmp_db, monkeypatch):
     from app import settings
     from backend import quota
