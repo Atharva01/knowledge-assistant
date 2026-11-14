@@ -23,6 +23,8 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "ragrefine[rerank]>=0.3.0",
     "sqlalchemy>=2.1.8",
+    "torch>=2.15.0",  # direct, so [tool.uv.sources] below can choose the CPU build on Linux
+    "torchvision>=0.29.2",
 ]
 
 [dependency-groups]
@@ -30,3 +32,14 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
 ]
+
+# Linux (the Docker image) gets CPU-only torch: the default PyPI wheel drags in ~2 GB of CUDA libraries this app never uses.
+# Windows already gets the CPU build from PyPI.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
