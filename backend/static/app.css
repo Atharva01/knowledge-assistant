@@ -140,8 +140,16 @@ dialog::backdrop { background: #282b2466; backdrop-filter: blur(3px); }
 .dropzone { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 20px; text-align: center; color: var(--muted); font-size: 13px; }
 .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
 .dropzone button { margin-left: 6px; }
-.upload-line { font-size: 12px; color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
-.upload-line.error { color: var(--danger); }
+.job { margin-top: 10px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; font-size: 13px; }
+.job-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.job-head b { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.job-head button { padding: 0 6px; font-size: 16px; line-height: 1; }
+.bar { height: 6px; margin-top: 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s ease; }
+.job.done .bar i { background: var(--c-read); }
+.job.failed { background: var(--danger-soft); border-color: var(--danger-line); }
+.job.failed small { color: var(--danger); }
+#upload-log + .doc-list { margin-top: 14px; }
 .doc-list { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; max-height: 40dvh; overflow: auto; }
 .doc-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; }
 .doc-row .file-icon { color: var(--accent); font-size: 20px; }

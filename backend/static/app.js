@@ -30,7 +30,7 @@ const later = window.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (
 
 // ---------- state ----------
 // items, in display order: {type:"user"|"bot", text} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
-const state = { thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set() };
+const state = { thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
 store("thread", state.thread);
 
 // ---------- what the agent did: friendly labels for its tools ----------
@@ -219,7 +219,7 @@ function renderWelcome() {
 }
 async function loadDocs() {
   try { state.docs = await api("/documents"); } catch (err) { toast(`Could not load documents: ${err.message}`); state.docs = []; }
-  $("#doc-count").textContent = state.docs.length ? `· ${state.docs.length}` : "";
+  updateBadge();
   renderWelcome();
   if ($("#doc-list")) fillDocList();
 }
@@ -239,6 +239,7 @@ function showDocuments() {
     '<div class="dropzone" id="drop">Drop PDFs here or<button id="pick" type="button">Choose files</button></div><div id="upload-log"></div><div class="doc-list" id="doc-list"></div>' +
     '<input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>');
   fillDocList();
+  renderJobs();
   $("#pick").onclick = () => $("#file").click();
   $("#file").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) upload(fs); };
   const drop = $("#drop");
@@ -261,20 +262,72 @@ function confirmDeleteDoc(d) {
     catch (err) { toast(err.message); $("#confirm-delete").disabled = false; }
   };
 }
+// ---------- uploads ----------
+// The server ingests in the background; we poll GET /documents/jobs (plain HTTP, no WebSocket) while anything is running.
+const active = (j) => j.state === "queued" || j.state === "running";
+function jobText(j) {
+  if (j.state === "failed") return j.error;
+  if (j.state === "done") return j.already_ingested ? "Already in your library" : `✓ ${j.chunks} passages added`;
+  if (j.stage === "reading") return `Reading page ${j.done} of ${j.total}`;
+  if (j.stage === "embedding") return j.total ? `Embedding passage ${j.done} of ${j.total}` : "Embedding…";
+  return j.state === "queued" ? "Waiting for earlier uploads…" : "Preparing…";
+}
+function updateBadge() {  // the Documents button shows the running upload's percent, else the document count
+  const now = [...state.jobs.values()].find((j) => j.state === "running");
+  $("#doc-count").textContent = now ? `· ${now.percent}%` : [...state.jobs.values()].some(active) ? "· …"
+    : state.docs.length ? `· ${state.docs.length}` : "";
+}
+function renderJobs() {
+  updateBadge();
+  const log = $("#upload-log");
+  if (!log) return;
+  log.innerHTML = [...state.jobs.values()].map((j) =>
+    `<div class="job ${j.state}"><div class="job-head"><span>${esc(j.source)}</span>` +
+    (active(j) ? `<b>${j.percent}%</b>` : `<button class="quiet" data-job-dismiss="${j.id}" aria-label="Dismiss" title="Dismiss">×</button>`) + "</div>" +
+    (j.state === "failed" ? "" : `<div class="bar" role="progressbar" aria-valuenow="${j.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${j.percent}%"></i></div>`) +
+    `<small>${esc(jobText(j))}</small></div>`).join("");
+  log.querySelectorAll("[data-job-dismiss]").forEach((b) => b.addEventListener("click", () => { state.jobs.delete(b.dataset.jobDismiss); renderJobs(); }));
+}
+let polling = false;
+async function pollJobs() {
+  if (polling) return;
+  polling = true;
+  try {
+    while (true) {
+      let list;
+      try { list = await api("/documents/jobs"); } catch { break; }  // logged out or server down: stop quietly
+      const seen = new Set(list.map((j) => j.id)), before = state.jobs;
+      let finished = false;
+      for (const j of list) {
+        const old = before.get(j.id);
+        if (!old && !active(j)) continue;  // an old finished job from an earlier visit: not news
+        if (old && active(old) && !active(j)) {
+          finished = true;
+          if (j.state === "failed") toast(`${j.source}: ${j.error}`);
+          else toast(j.already_ingested ? `${j.source} is already in your library` : `${j.source} is ready (${j.chunks} passages)`);
+        }
+        before.set(j.id, j);
+      }
+      for (const [id, j] of before) if (!seen.has(id) && active(j)) {  // the server forgot it: it restarted mid-upload
+        before.set(id, { ...j, state: "failed", error: "Interrupted (the server restarted). Upload it again." });
+      }
+      if (finished) await loadDocs();
+      renderJobs();
+      if (![...before.values()].some(active)) break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  } finally { polling = false; }
+}
 async function upload(files) {
-  $("#pick").disabled = true;
   for (const f of files) {
-    const line = document.createElement("div"); line.className = "upload-line";
-    line.textContent = `Ingesting ${f.name}… (reading, chunking and embedding; large PDFs take a minute)`;
-    $("#upload-log")?.prepend(line);
     const fd = new FormData(); fd.append("file", f);
     try {
-      const r = await api("/documents", { method: "POST", body: fd });
-      line.textContent = r.status === "already_ingested" ? `${r.source}: already ingested` : `${r.source}: ingested, ${r.chunks} passages`;
-    } catch (err) { line.classList.add("error"); line.textContent = `${f.name}: ${err.message}`; }
-    await loadDocs();
+      const j = await api("/documents", { method: "POST", body: fd });
+      state.jobs.set(j.id, j);
+    } catch (err) { const id = `local-${Date.now()}-${f.name}`; state.jobs.set(id, { id, source: f.name, state: "failed", error: err.message, percent: 0 }); }
   }
-  if ($("#pick")) $("#pick").disabled = false;
+  renderJobs();
+  pollJobs();
 }
 $("#docs-button").addEventListener("click", showDocuments);
 $("#close-detail").addEventListener("click", () => $("#detail").close());
@@ -297,4 +350,4 @@ $("#who").textContent = store("username") || "";
 $("#logout").addEventListener("click", logout);
 
 // ---------- start ----------
-(async () => { await loadDocs(); await loadThreads(); await openThread(state.thread); })();
+(async () => { await loadDocs(); pollJobs(); await loadThreads(); await openThread(state.thread); })();
