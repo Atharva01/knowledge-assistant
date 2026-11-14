@@ -1,5 +1,7 @@
 """Change an account from the command line:
-  python -m backend.manage_user <username> --approve | --enable | --disable | --admin | --user"""
+  python -m backend.manage_user <username> --approve | --enable | --disable | --admin | --user
+After upgrading an existing install nobody is an admin yet (migration 0006 makes every account a plain user), so first run
+  python -m backend.manage_user <username> --admin"""
 import argparse
 import sys
 

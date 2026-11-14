@@ -97,6 +97,22 @@ def test_upload_over_the_limit_is_413_and_leaves_no_folder(monkeypatch):
     assert r.status_code == 413
 
 
+def test_chunked_upload_over_the_limit_is_413_before_the_route_runs(monkeypatch):
+    from backend.routes import documents
+
+    monkeypatch.setattr(documents.settings, "MAX_UPLOAD_BYTES", 1000)
+    made = []
+    monkeypatch.setattr(documents.tempfile, "mkdtemp", lambda: made.append(1))
+
+    def body():  # a generator body goes out chunked: no Content-Length for the middleware to check
+        for _ in range(3):
+            yield b"x" * (1 << 20)
+
+    r = client.post("/documents", content=body(), headers={"content-type": "multipart/form-data; boundary=b"})
+    assert r.status_code == 413
+    assert not made  # refused while the body streamed in, the route never started
+
+
 def test_delete_removes_stored_markdown(user_store, tester):
     user_store.add_documents([chunk(0, doc_hash="h9", n=1)])
     md = ingest.markdown_path("a.pdf", tester.id)  # chunk() defaults to source a.pdf

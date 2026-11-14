@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import settings
@@ -34,7 +35,7 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
     if user is None:
         login_failed(db, request, req.username)
         raise HTTPException(401, "wrong username or password")  # same message for both cases
-    login_succeeded(db, req.username)
+    login_succeeded(db, request, req.username)
     if user.status != "active":  # only said after the right password, so it does not reveal which names exist
         raise HTTPException(403, "your account is waiting for approval" if user.status == "pending" else "your account is disabled")
     return tokens(db, request, response, user)
@@ -46,6 +47,9 @@ def signup(req: SignupRequest, request: Request, response: Response, db: Session
     mode = registration_mode()
     if mode == "off":
         raise HTTPException(403, "sign-up is closed")
+    # The throttle is per address, so without a cap anyone could bury real requests under pending rows.
+    if mode == "approval" and db.scalar(select(func.count()).select_from(User).where(User.status == "pending")) >= settings.MAX_PENDING:
+        raise HTTPException(503, "too many accounts are waiting for approval, try again later")
     try:
         user = create_user(db, req.username, req.password, status="active" if mode == "open" else "pending")
     except ValueError as e:
@@ -62,9 +66,10 @@ def refresh(request: Request, response: Response, db: Session = Depends(get_db))
     """Trade the refresh cookie for a new access token (and a new cookie). The page calls this on load and when a token runs out."""
     try:
         user, new_raw = rotate_refresh(db, request.cookies.get(REFRESH_COOKIE))
-    except HTTPException:
-        response.delete_cookie(REFRESH_COOKIE, path="/auth")
-        raise
+    except HTTPException:  # built by hand: headers set on the injected `response` are dropped when an HTTPException is raised
+        refused = JSONResponse({"detail": "please log in again"}, status_code=401)
+        refused.delete_cookie(REFRESH_COOKIE, path="/auth")
+        return refused
     set_refresh_cookie(response, request, new_raw)
     return TokenOut(access_token=make_token(user), username=user.username, expires_in=settings.ACCESS_TOKEN_MINUTES * 60)
 

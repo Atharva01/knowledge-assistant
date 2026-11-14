@@ -51,14 +51,30 @@ def test_refresh_rotates_and_the_new_token_works():
     assert client.get("/auth/me", headers={"authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
 
 
-def test_reusing_an_old_refresh_token_revokes_the_whole_family():
+def test_reusing_an_old_refresh_token_revokes_the_whole_family(_tmp_db):
     login()
     old = client.cookies.get("refresh_token", path="/auth")
     assert client.post("/auth/refresh").status_code == 200  # the legitimate use; the client now holds the newer token
+    with _tmp_db() as db:  # that use is no longer recent enough to be a second tab
+        for row in db.scalars(select(RefreshToken).where(RefreshToken.used_at.is_not(None))):
+            row.used_at = datetime.now(UTC) - timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS + 5)
+        db.commit()
     thief = TestClient(app)  # another browser with a copy of the old token
     thief.cookies.set("refresh_token", old, path="/auth")
     assert thief.post("/auth/refresh").status_code == 401
     assert client.post("/auth/refresh").status_code == 401  # the newer token of the family is dead too
+
+
+def test_two_tabs_refreshing_at_once_do_not_log_the_user_out():
+    login()
+    old = client.cookies.get("refresh_token", path="/auth")
+    assert client.post("/auth/refresh").status_code == 200  # tab one
+    newest = client.cookies.get("refresh_token", path="/auth")
+    tab_two = TestClient(app)  # tab two still sent the cookie it had before tab one rotated it
+    tab_two.cookies.set("refresh_token", old, path="/auth")
+    assert tab_two.post("/auth/refresh").status_code == 401  # refused, but only that request
+    client.cookies.set("refresh_token", newest, path="/auth")
+    assert client.post("/auth/refresh").status_code == 200  # the family is still valid
 
 
 def test_missing_expired_and_unknown_tokens_are_refused(_tmp_db):
@@ -71,6 +87,14 @@ def test_missing_expired_and_unknown_tokens_are_refused(_tmp_db):
             row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
         db.commit()
     assert client.post("/auth/refresh").status_code == 401
+
+
+def test_a_failed_refresh_clears_the_cookie():
+    client.cookies.set("refresh_token", "not-a-token", path="/auth")
+    r = client.post("/auth/refresh")
+    assert r.status_code == 401 and r.json() == {"detail": "please log in again"}
+    cookie = r.headers["set-cookie"].lower()
+    assert "refresh_token=" in cookie and "max-age=0" in cookie and "path=/auth" in cookie
 
 
 def test_logout_revokes_the_token():
@@ -104,6 +128,14 @@ def test_lockout_per_user_survives_a_new_session_and_clears_on_success(_tmp_db):
     assert login().status_code == 200
     with _tmp_db() as db:
         assert not db.scalars(select(LoginAttempt).where(LoginAttempt.key.like("user:%"))).all()  # success clears the user's key
+
+
+def test_failures_from_one_address_do_not_lock_the_user_out_for_another():
+    for _ in range(settings.LOCKOUT_USER_FAILURES):
+        assert login(password="wrong password").status_code == 401
+    assert login().status_code == 429  # the attacker's address is locked out
+    owner = TestClient(app, client=("203.0.113.7", 50000))  # the real owner, elsewhere
+    assert owner.post("/auth/login", json={"username": "tester", "password": PASSWORD}).status_code == 200
 
 
 def test_lockout_per_address(_tmp_db):

@@ -12,7 +12,7 @@ import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -104,19 +104,24 @@ def add_failure(db: Session, *keys: str) -> None:
     db.commit()
 
 
+def _user_key(request: Request, username: str) -> str:
+    """The per-user counter is per (username, address): keyed on the name alone, anyone could lock a known account out."""
+    return f"user:{normalize_username(username)}|{client_address(request)}"
+
+
 def refuse_if_locked(db: Session, request: Request, username: str) -> None:
-    """429 while this username (or this address) has too many recent wrong passwords."""
-    if (failures(db, f"user:{normalize_username(username)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
+    """429 while this username from this address (or this address alone) has too many recent wrong passwords."""
+    if (failures(db, _user_key(request, username), settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
             or failures(db, f"ip:{client_address(request)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_IP_FAILURES):
         raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)})
 
 
 def login_failed(db: Session, request: Request, username: str) -> None:
-    add_failure(db, f"user:{normalize_username(username)}", f"ip:{client_address(request)}")
+    add_failure(db, _user_key(request, username), f"ip:{client_address(request)}")
 
 
-def login_succeeded(db: Session, username: str) -> None:
-    db.execute(delete(LoginAttempt).where(LoginAttempt.key == f"user:{normalize_username(username)}"))
+def login_succeeded(db: Session, request: Request, username: str) -> None:
+    db.execute(delete(LoginAttempt).where(LoginAttempt.key == _user_key(request, username)))
     db.commit()
 
 
@@ -168,19 +173,24 @@ def _revoke_family(db: Session, family: str) -> None:
 
 
 def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
-    """Trade a valid refresh token for its successor, or raise 401. A token that was already used is a copy: revoke the family."""
+    """Trade a valid refresh token for its successor, or raise 401. A token that was already used is a copy: revoke the family,
+    unless it was used only moments ago (two tabs sharing the cookie): that one is refused but the family stays valid."""
     unauthorized = HTTPException(401, "please log in again")
     row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash(raw))) if raw else None
     if row is None or row.revoked_at is not None or _utc(row.expires_at) < datetime.now(timezone.utc):
         raise unauthorized
-    if row.used_at is not None:
-        _revoke_family(db, row.family_id)
+    now = datetime.now(timezone.utc)
+    # One statement claims the token, so two simultaneous requests cannot both win.
+    claimed = db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
+                         .values(used_at=now).execution_options(synchronize_session=False)).rowcount
+    db.commit()
+    if not claimed:
+        if now - _utc(row.used_at) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
+            _revoke_family(db, row.family_id)
         raise unauthorized
     user = db.get(User, row.user_id)
     if user is None or user.status != "active":
         raise unauthorized
-    row.used_at = datetime.now(timezone.utc)
-    db.commit()
     return user, issue_refresh(db, user, row.family_id)
 
 

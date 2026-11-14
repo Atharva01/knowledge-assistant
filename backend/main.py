@@ -3,9 +3,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from ag_ui_langgraph import LangGraphAgent
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
 
 from alembic import command
 from alembic.config import Config
@@ -32,14 +33,44 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="RAG backend", lifespan=lifespan)
 
 
-@app.middleware("http")
-async def cap_upload_size(request: Request, call_next):
-    """Refuse an oversized upload from its Content-Length header, before the body is read and spooled to disk."""
-    if request.method == "POST" and request.url.path == "/documents":
-        # + 1 MB: multipart framing around the file. Chunked requests carry no header; the route counts the bytes it copies.
-        if int(request.headers.get("content-length") or 0) > settings.MAX_UPLOAD_BYTES + (1 << 20):
-            return JSONResponse({"detail": f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB"}, status_code=413)
-    return await call_next(request)
+class CapUploadSize:
+    """Refuse an oversized POST /documents with 413 before Starlette spools it to disk: from Content-Length, or for a chunked
+    request (no header) by counting the body bytes as they arrive. Plain ASGI, because the body must be seen while it streams in."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/documents":
+            return await self.app(scope, receive, send)
+        limit = settings.MAX_UPLOAD_BYTES + (1 << 20)  # + 1 MB: multipart framing around the file
+        refusal = JSONResponse({"detail": f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB"}, status_code=413)
+        if int(Headers(scope=scope).get("content-length") or 0) > limit:
+            return await refusal(scope, receive, send)
+        seen, refused = 0, False
+
+        async def counted_receive():
+            nonlocal seen, refused
+            message = await receive()
+            if message["type"] == "http.request" and not refused:
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    await refusal(scope, receive, send)
+                    refused = True
+            return {"type": "http.disconnect"} if refused else message  # the app sees a dropped client and stops reading
+
+        async def guarded_send(message):
+            if not refused:  # whatever the aborted app tries to answer is dropped
+                await send(message)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if not refused:
+                raise
+
+
+app.add_middleware(CapUploadSize)
 
 
 app.include_router(auth.router)

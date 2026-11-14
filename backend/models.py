@@ -90,7 +90,7 @@ class RefreshToken(Base):
 
 
 class LoginAttempt(Base):
-    """A failed login (keyed "user:<name>" and "ip:<address>") or a sign-up try ("signup:<address>"). In the database so the
+    """A failed login (keyed "user:<name>|<address>" and "ip:<address>") or a sign-up try ("signup:<address>"). In the database so the
     lockout survives a restart."""
 
     __tablename__ = "login_attempts"
