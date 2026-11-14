@@ -14,6 +14,15 @@ def test_claims_keep_only_sentences_with_citations():
     assert claims(text) == [("Accuracy is 91 percent.", [1]), ("It was trained on GPUs.", [2, 1])]
 
 
+def test_claims_read_lists_ranges_and_adjacent_brackets():
+    text = "A [1, 2]. B [1-3]. C [1][2]. D [1–3, 5]. E [2][2]. F has none."
+    assert claims(text) == [("A.", [1, 2]), ("B.", [1, 2, 3]), ("C.", [1, 2]), ("D.", [1, 2, 3, 5]), ("E.", [2])]
+
+
+def test_score_counts_uncited_sentences():
+    assert score("Cited [1]. Not cited. Also not.", PASSAGES, fake_judge)["uncited_sentences"] == 2
+
+
 def test_score_counts_supported_unsupported_and_hallucinated():
     text = "The model reaches 91 percent accuracy [1]. It used a quantum computer [2]. Something else entirely [7]. Free text."
     c = score(text, PASSAGES, fake_judge)

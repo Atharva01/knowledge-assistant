@@ -9,15 +9,17 @@ import re
 from collections.abc import Callable
 from statistics import mean
 
-CITE = re.compile(r"\[(\d+)\]")
+CITE = re.compile(r"\[(\d+(?:\s*[,\-–]\s*\d+)*)\]")  # [1]  [1, 2]  [1-3]  [1,3-5]; [1][2] is two matches
+NUMBERS = re.compile(r"(\d+)(?:\s*[\-–]\s*(\d+))?")  # one number or a range inside a bracket
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 def claims(text: str) -> list[tuple[str, list[int]]]:
-    """(sentence without its markers, [cited numbers]) for every sentence that cites something."""
+    """(sentence without its markers, [cited numbers]) for every sentence that cites something; ranges like [1-3] are expanded."""
     out = []
     for sentence in SENTENCE.split(text):
-        numbers = [int(n) for n in CITE.findall(sentence)]
+        numbers = list(dict.fromkeys(  # a number cited twice in a sentence counts once
+            n for group in CITE.findall(sentence) for lo, hi in NUMBERS.findall(group) for n in range(int(lo), int(hi or lo) + 1)))
         if numbers:
             out.append((re.sub(r"\s+([.!?])", r"\1", CITE.sub("", sentence)).strip(), numbers))  # "x [1]." -> "x."
     return out

@@ -32,6 +32,9 @@ def main(owner: int, limit: int | None, repeats: int, out: str) -> None:
     Path(out).write_text(json.dumps(report, indent=1), encoding="utf-8")
     for m, b in metrics.items():
         print(f"{m:<28} mean {b['mean']:.3f}  range {b['min']:.3f}-{b['max']:.3f}" if b["mean"] is not None else f"{m:<28} n/a")
+    # sentences without a recognised citation: a high share next to few claims means the citation format is not being parsed
+    counts = total([r["counts"] for r in runs])
+    print(f"sentences without a recognised citation: {counts['uncited_sentences']} (claims: {counts['claims']})")
 
 
 if __name__ == "__main__":
