@@ -20,7 +20,7 @@ def pdf(tmp_path):
 def pipeline(monkeypatch):
     """Stub Docling: 70 chunks = batches of 32 + 32 + 6."""
     chunks = [section(f"chunk {i}", h1="Intro") for i in range(70)]
-    monkeypatch.setattr(ingest, "convert", lambda path: "# Intro\n\nstub markdown")
+    monkeypatch.setattr(ingest, "convert", lambda path, progress=None: "# Intro\n\nstub markdown")
     monkeypatch.setattr(ingest, "chunk", lambda md: chunks)
 
 

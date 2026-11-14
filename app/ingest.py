@@ -56,11 +56,18 @@ def clean_markdown(md: str) -> str:
     return md.replace("\\_", "_")  # markdown export escapes underscores: eleven\_turbo\_v2\_5 -> eleven_turbo_v2_5
 
 
-def convert(path: Path) -> str:
-    """PDF -> cleaned markdown (the text that is both stored on disk and chunked)."""
+def convert(path: Path, progress=None) -> str:
+    """PDF -> cleaned markdown (the text that is both stored on disk and chunked).
+    `progress(stage, done, total)` is told how far Docling is, page by page."""
     from docling.document_converter import DocumentConverter  # lazy: importing it takes seconds, and tools only need markdown_path
+    from docling.datamodel.progress import ConversionProgressKind
 
-    return clean_markdown(DocumentConverter().convert(str(path)).document.export_to_markdown())
+    def on_event(event) -> None:  # Docling logs and ignores errors raised here, so a bad UI callback cannot break an ingest
+        if event.kind == ConversionProgressKind.PAGE_COMPLETED:
+            progress("reading", event.completed_pages, event.total_pages)
+
+    result = DocumentConverter().convert(str(path), progress_callback=on_event if progress else None)
+    return clean_markdown(result.document.export_to_markdown())
 
 
 def chunk(md: str) -> list[Document]:
@@ -100,24 +107,28 @@ def serialize(chunks: list[Document], doc_hash: str, source: str) -> list[Docume
     return docs
 
 
-def ingest(path: str | Path, owner: int | None = None) -> int | None:
-    """Ingest one document into the owner's collection. Returns the chunk count, or None if it was already ingested."""
+def ingest(path: str | Path, owner: int | None = None, progress=None) -> int | None:
+    """Ingest one document into the owner's collection. Returns the chunk count, or None if it was already ingested.
+    `progress(stage, done, total)`, if given, hears about the slow parts: reading pages, then embedding passages."""
+    progress = progress or (lambda *a: None)
     path = store_raw(Path(path), owner)
     doc_hash = fingerprint(path)
     done = already_ingested(doc_hash, owner)
     md_path = markdown_path(path.name, owner)
     if done and md_path.exists():
         return None
-    md = convert(path)
+    md = convert(path, progress)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text(md, encoding="utf-8")  # a crashed ingest is retried, which just overwrites it
     if done:  # chunks are already stored: only the markdown file was missing (older ingests, or it was deleted)
         return None
     docs = serialize(chunk(md), doc_hash, path.name)
     store = get_vector_store(owner)
+    progress("embedding", 0, len(docs))
     for i in range(0, len(docs), settings.BATCH_SIZE):  # embed + upsert per batch; a retry just overwrites
         batch = docs[i : i + settings.BATCH_SIZE]
         store.add_documents(batch, ids=[d.id for d in batch])
+        progress("embedding", i + len(batch), len(docs))
     return len(docs)  # ponytail: 0 chunks stores nothing, so such a file is reconverted on every run
 
 
