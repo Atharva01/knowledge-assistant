@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,17 +16,39 @@ class SignupRequest(BaseModel):
 
 class OptionsOut(BaseModel):
     signup: bool  # whether the login page should offer "Create account"
+    mode: str = "open"  # "off" | "approval" | "open"
 
 
 class TokenOut(BaseModel):
+    expires_in: int = 900  # seconds the access token lives
+
     access_token: str
     token_type: str = "bearer"
     username: str
 
 
+class AdminUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    role: str
+    status: str
+
+
+class AdminUserPatch(BaseModel):
+    role: Literal["user", "admin"] | None = None
+    status: Literal["active", "pending", "disabled"] | None = None
+
+
+class QuotaOut(BaseModel):
+    chats: int | None  # questions left today (None: unlimited)
+    uploads: int | None  # uploads left today (None: unlimited)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     username: str
+    quota: QuotaOut | None = None
 
 
 class AskRequest(BaseModel):
@@ -60,7 +83,7 @@ class ThreadOut(BaseModel):
     @field_validator("created_at")
     @classmethod
     def _utc(cls, v: datetime) -> datetime:  # SQLite drops the timezone on read; we always store UTC
-        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
 
 
 class MessageOut(BaseModel):
@@ -69,6 +92,7 @@ class MessageOut(BaseModel):
 
 
 class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     """One upload being ingested in the background; the page polls GET /documents/jobs for these."""
     id: str
     source: str
