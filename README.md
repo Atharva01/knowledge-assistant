@@ -15,7 +15,7 @@ python -m backend.create_user alice       # create an account from the command l
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
 ```
 
-Sign-up on the login page is **closed unless `SIGNUP_CODE` is set** in `.env`; with it set, people who know the code can create their own account (every chat spends your LLM credits, so share the code carefully). Login and sign-up are limited to 10 attempts per 5 minutes per address. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
+Sign-up on the login page is open: pick a username and password (the username is the only identity and is unique, case-insensitive). Every chat spends your LLM credits, so for a public deployment set `SIGNUP_CLOSED=true` in `.env` to switch it off and create accounts with the command above. Login and sign-up are limited to 10 attempts per 5 minutes per address. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
 
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
@@ -24,7 +24,7 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | Route | What |
 |---|---|
 | `POST /auth/login` | `{username, password}` returns a JWT (valid 12 hours); `GET /auth/me` returns the current user |
-| `POST /auth/signup` | `{username, password, code}` creates an account and returns a JWT; 403 when closed or the code is wrong, 409 when the name is taken, 429 when throttled. `GET /auth/options` says whether sign-up is on |
+| `POST /auth/signup` | `{username, password}` creates an account and returns a JWT; 409 when the name is taken, 400 for invalid input, 403 when sign-up is switched off, 429 when throttled. `GET /auth/options` says whether sign-up is on |
 | `POST /ask` | one-shot answer with sources (retrieve, then one LLM call) |
 | `POST /chat` | the agent, as AG-UI events (SSE). Body is the AG-UI `RunAgentInput` (`threadId`, `runId`, `messages`). Send only the new user message: the thread's history is kept server-side in `agent_state.db`. Reasoning events are filtered out |
 | `GET /` | the chat page (`backend/static/`: `index.html`, `app.css`, `app.js`, `markdown.js`; plain files, no build step; talks to `/chat`). `GET /login` is the sign-in page |
