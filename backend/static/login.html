@@ -13,7 +13,6 @@
   <label>Username <input id="user" autocomplete="username" required autofocus></label>
   <label>Password <input id="pass" type="password" autocomplete="current-password" required></label>
   <label class="signup-only" hidden>Repeat password <input id="pass2" type="password" autocomplete="new-password"></label>
-  <label class="signup-only" hidden>Sign-up code <input id="code" autocomplete="off"></label>
   <div class="error-line" id="err" role="alert"></div>
   <button class="primary" id="go">Log in</button>
   <button class="quiet" id="switch" type="button" hidden>New here? Create an account</button>
@@ -27,7 +26,7 @@ function setMode(next) {
   mode = next; $("err").textContent = "";
   const signup = mode === "signup";
   signupFields.forEach((f) => { f.hidden = !signup; });
-  $("pass2").required = $("code").required = signup;
+  $("pass2").required = signup;
   $("pass").autocomplete = signup ? "new-password" : "current-password";
   $("heading").textContent = signup ? "Create your account." : "Welcome back.";
   $("go").textContent = signup ? "Create account" : "Log in";
@@ -51,7 +50,6 @@ $("form").addEventListener("submit", async (e) => {
   $("go").disabled = true;
   try {
     const body = { username: $("user").value.trim(), password: $("pass").value };
-    if (mode === "signup") body.code = $("code").value.trim();
     const res = await fetch(mode === "signup" ? "/auth/signup" : "/auth/login", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     });
