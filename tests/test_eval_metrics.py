@@ -59,6 +59,14 @@ def test_gate_skips_unset_limits_and_judges_the_pessimistic_edge():
     assert gate.check(edge, {"limits": {"groundedness_rate": 0.8}})  # the pessimistic edge (0.79) is below the limit: fails
 
 
-def test_record_writes_means_with_a_date_and_source():
+def test_record_writes_pessimistic_edges_with_a_date_and_source():
     rec = gate.record(GOOD, "eval/report.json")
-    assert rec["report"] == "eval/report.json" and rec["recorded"] and rec["limits"]["citation_accuracy"] == 0.85
+    assert rec["report"] == "eval/report.json" and rec["recorded"]
+    assert rec["limits"] == {"groundedness_rate": 0.88, "citation_accuracy": 0.83, "hallucinated_citation_rate": 0.02}
+
+
+def test_a_report_passes_the_limits_recorded_from_itself_but_a_worse_one_fails():
+    assert gate.check(GOOD, gate.record(GOOD, "r.json")) == []
+    worse = json.loads(json.dumps(GOOD))
+    worse["metrics"]["groundedness_rate"] = {"mean": 0.7, "min": 0.65, "max": 0.75}
+    assert gate.check(worse, gate.record(GOOD, "r.json"))
