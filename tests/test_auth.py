@@ -87,3 +87,54 @@ def test_conversations_are_private_to_their_owner(_tmp_db, tester):
     assert client.get("/threads/mine/messages").json() == [{"role": "user", "content": "hello"}]
     assert client.get("/threads/theirs/messages").json() == []
     assert client.get("/threads/orphan/messages").json() == []
+
+
+# ---------- sign-up ----------
+def signup(username="newbie", password="long enough pw", code="open-sesame"):
+    return client.post("/auth/signup", json={"username": username, "password": password, "code": code})
+
+
+@pytest.fixture
+def open_signup(logged_out, monkeypatch):
+    monkeypatch.setenv("SIGNUP_CODE", "open-sesame")
+
+
+def test_signup_is_closed_unless_a_code_is_configured(logged_out):
+    assert client.get("/auth/options").json() == {"signup": False}
+    assert signup().status_code == 403
+
+
+def test_signup_with_the_code_creates_an_account_and_logs_in(open_signup):
+    assert client.get("/auth/options").json() == {"signup": True}
+    res = signup(username="  NewBie ")  # case and spaces do not matter
+    assert res.status_code == 201 and res.json()["username"] == "newbie"
+    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json() == {"username": "newbie"}
+    assert login("NEWBIE", "long enough pw").status_code == 200  # and the account works for ordinary login
+
+
+def test_signup_rejects_wrong_code_taken_name_and_weak_input(open_signup):
+    assert signup(code="nope").status_code == 403
+    assert signup(code="").status_code == 403
+    assert signup().status_code == 201
+    assert signup(username="NEWBIE").status_code == 409  # same name in another case
+    assert signup(username="a").status_code == 400 and signup(username="has space").status_code == 400
+    assert signup(username="fine-name", password="short").status_code == 400
+    assert signup(username="fine-name", password="x" * 300).status_code == 400
+
+
+def test_first_account_adopts_old_conversations_later_ones_do_not(open_signup, _tmp_db, tester):
+    with _tmp_db() as db:  # the 'tester' user from conftest already exists, so make the table empty first
+        from sqlalchemy import delete
+        db.execute(delete(User)); db.add(Thread(id="old", user_id=None, title="old")); db.commit()
+    first = signup(username="first").json()["access_token"]
+    signup(username="second")
+    assert [t["id"] for t in client.get("/threads", headers=bearer(first)).json()] == ["old"]
+    second = login("second", "long enough pw").json()["access_token"]
+    assert client.get("/threads", headers=bearer(second)).json() == []
+
+
+def test_attempts_are_throttled(open_signup):
+    from app import settings
+    codes = [signup(username=f"user{i}", code="wrong").status_code for i in range(settings.AUTH_ATTEMPTS + 1)]
+    assert codes[:-1] == [403] * settings.AUTH_ATTEMPTS and codes[-1] == 429
+    assert login().status_code == 200  # login has its own bucket
