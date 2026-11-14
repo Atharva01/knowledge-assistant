@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from backend import quota
 from backend.auth import (
     UsernameTaken, authenticate, create_user, current_user, make_token, signup_open, throttle,
 )
@@ -40,5 +41,5 @@ def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)) 
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: User = Depends(current_user)) -> User:
-    return user
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
+    return UserOut(username=user.username, quota=quota.remaining(db, user))

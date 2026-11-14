@@ -23,9 +23,15 @@ class TokenOut(BaseModel):
     username: str
 
 
+class QuotaOut(BaseModel):
+    chats: int  # questions left today
+    uploads: int  # uploads left today
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     username: str
+    quota: QuotaOut | None = None
 
 
 class AskRequest(BaseModel):

@@ -1,0 +1,70 @@
+from datetime import date, timedelta
+
+from conftest import settle
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app import ingest, settings
+from backend import quota
+from backend.main import app
+from backend.models import Usage, User
+
+client = TestClient(app)
+
+
+def fake_pdf():
+    return {"file": ("a.pdf", b"%PDF-fake", "application/pdf")}
+
+
+def test_upload_limit_is_enforced_with_retry_after(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 2)
+    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: 1)
+    assert [client.post("/documents", files=fake_pdf()).status_code for _ in range(3)] == [202, 202, 429]
+    r = client.post("/documents", files=fake_pdf())
+    assert r.status_code == 429 and 0 < int(r.headers["Retry-After"]) <= 86401
+    settle(client)
+
+
+def test_count_resets_on_the_next_utc_day(_tmp_db, tester, monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
+    with _tmp_db() as db:
+        quota.spend(db, tester, "chats")
+        monkeypatch.setattr(quota, "today", lambda: date.today() + timedelta(days=1))  # the clock moves
+        quota.spend(db, tester, "chats")  # a new day: allowed again
+        rows = db.scalars(select(Usage).where(Usage.user_id == tester.id)).all()
+        assert sorted(r.chats for r in rows) == [1, 1]
+
+
+def test_two_users_do_not_share_a_count(_tmp_db, tester, monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
+    with _tmp_db() as db:
+        other = User(username="other", password_hash="x")
+        db.add(other)
+        db.commit()
+        quota.spend(db, tester, "chats")
+        quota.spend(db, other, "chats")  # own count: allowed
+
+
+def test_the_last_slot_goes_to_exactly_one_request(_tmp_db, tester, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
+
+    def attempt(_):
+        with _tmp_db() as db:
+            try:
+                quota.spend(db, tester, "chats")
+                return True
+            except HTTPException:
+                return False
+
+    with ThreadPoolExecutor(8) as pool:
+        assert sum(pool.map(attempt, range(8))) == 1
+
+
+def test_me_reports_what_is_left(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 5)
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 3)
+    assert client.get("/auth/me").json()["quota"] == {"chats": 5, "uploads": 3}

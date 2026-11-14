@@ -19,6 +19,8 @@ Sign-up on the login page is open: pick a username and password (the username is
 
 Uploads must be real PDFs (the file's first bytes are checked) of at most 50 MB; set `MAX_UPLOAD_MB` in `.env` to change that. Larger files get a 413, other files a 415.
 
+Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left.
+
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API

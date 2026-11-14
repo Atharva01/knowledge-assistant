@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import ingest, settings
 from app.vectorstore import get_vector_store
+from backend import quota
 from backend.auth import current_user
 from backend.db import get_db, get_session_factory
 from backend.models import Document, User
@@ -110,6 +111,8 @@ def upload_document(
     name = Path(file.filename or "").name  # basename only: no path traversal; it becomes the stored `source`
     if not name.lower().endswith(".pdf"):
         raise HTTPException(415, "only .pdf files are supported")
+    with factory() as db:
+        quota.spend(db, user, "uploads")  # after the cheap name check, before any bytes are copied
     head = file.file.read(5)
     if head != b"%PDF-":  # the extension alone proves nothing
         raise HTTPException(415, "this file is not a PDF")
