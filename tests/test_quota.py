@@ -4,7 +4,7 @@ from conftest import settle
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import ingest, settings
+from app import inference, ingest, settings
 from backend import quota
 from backend.main import app
 from backend.models import Usage, User
@@ -23,6 +23,12 @@ def test_upload_limit_is_enforced_with_retry_after(monkeypatch):
     r = client.post("/documents", files=fake_pdf())
     assert r.status_code == 429 and 0 < int(r.headers["Retry-After"]) <= 86401
     settle(client)
+
+
+def test_ask_spends_the_same_daily_chat_count(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
+    monkeypatch.setattr(inference, "answer", lambda q, owner=None: inference.Answer("ok", []))
+    assert [client.post("/ask", json={"question": "q"}).status_code for _ in range(2)] == [200, 429]
 
 
 def test_count_resets_on_the_next_utc_day(_tmp_db, tester, monkeypatch):
