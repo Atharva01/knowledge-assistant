@@ -111,11 +111,11 @@ def upload_document(
     name = Path(file.filename or "").name  # basename only: no path traversal; it becomes the stored `source`
     if not name.lower().endswith(".pdf"):
         raise HTTPException(415, "only .pdf files are supported")
-    with factory() as db:
-        quota.spend(db, user, "uploads")  # after the cheap name check, before any bytes are copied
     head = file.file.read(5)
     if head != b"%PDF-":  # the extension alone proves nothing
         raise HTTPException(415, "this file is not a PDF")
+    with factory() as db:
+        quota.spend(db, user, "uploads")  # after the cheap checks, so a rejected file keeps its slot; a 413 mid-stream still counts (the bytes were already read)
     tmp = tempfile.mkdtemp()  # the job deletes it when it ends
     path = Path(tmp) / name
     try:

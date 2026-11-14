@@ -24,7 +24,9 @@ def spend(db: Session, user: User, kind: str) -> None:
     if user.role == "admin":  # operators are not limited
         return
     limit, day, column = limits()[kind], today(), Usage.__table__.c[kind]
-    taken = limit > 0 and db.execute(
+    if limit <= 0:  # 0 (or less) means unlimited, nothing to count
+        return
+    taken = db.execute(
         insert(Usage).values(user_id=user.id, day=day, chats=int(kind == "chats"), uploads=int(kind == "uploads"))
         .on_conflict_do_update(index_elements=["user_id", "day"], set_={kind: column + 1}, where=column < limit)
     ).rowcount > 0
@@ -35,6 +37,7 @@ def spend(db: Session, user: User, kind: str) -> None:
         raise HTTPException(429, f"Daily limit of {limit} reached. It resets at midnight UTC.", headers={"Retry-After": str(wait)})
 
 
-def remaining(db: Session, user: User) -> dict[str, int]:
+def remaining(db: Session, user: User) -> dict[str, int | None]:
+    """What is left today per kind; None for an unlimited kind."""
     row = db.scalar(select(Usage).where(Usage.user_id == user.id, Usage.day == today()))
-    return {k: max(0, v - (getattr(row, k) if row else 0)) for k, v in limits().items()}
+    return {k: max(0, v - (getattr(row, k) if row else 0)) if v > 0 else None for k, v in limits().items()}
