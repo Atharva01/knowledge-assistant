@@ -25,6 +25,15 @@ def test_upload_limit_is_enforced_with_retry_after(monkeypatch):
     settle(client)
 
 
+def test_a_rejected_upload_does_not_use_a_slot(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 1)
+    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: 1)
+    assert client.post("/documents", files={"file": ("a.pdf", b"not a pdf", "application/pdf")}).status_code == 415
+    assert client.get("/auth/me").json()["quota"]["uploads"] == 1
+    assert client.post("/documents", files=fake_pdf()).status_code == 202
+    settle(client)
+
+
 def test_ask_spends_the_same_daily_chat_count(monkeypatch):
     monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
     monkeypatch.setattr(inference, "answer", lambda q, owner=None: inference.Answer("ok", []))
