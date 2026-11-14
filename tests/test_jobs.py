@@ -84,3 +84,19 @@ def test_a_failed_progress_write_does_not_abort_the_ingest_but_a_failed_final_wr
     assert job.percent > 0
     with pytest.raises(RuntimeError):
         job.save(force=True)  # start and end of a job must be recorded
+
+
+def test_a_database_error_while_queueing_an_upload_leaves_no_temp_folder(_tmp_db, monkeypatch):
+    from pathlib import Path
+
+    made = []
+    real = documents.tempfile.mkdtemp
+    monkeypatch.setattr(documents.tempfile, "mkdtemp", lambda: made.append(real()) or made[-1])
+
+    def broken_save(self, force=False):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(documents.Job, "save", broken_save)
+    with pytest.raises(RuntimeError):
+        TestClient(app).post("/documents", files=pdf())  # the test client re-raises the 500's exception
+    assert made and not any(Path(p).exists() for p in made)

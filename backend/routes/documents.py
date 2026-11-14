@@ -162,12 +162,12 @@ def upload_document(
                 if size > settings.MAX_UPLOAD_BYTES:
                     raise HTTPException(413, f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB")
                 f.write(block)
+        job = Job(user_id=user.id, source=name, factory=factory)
+        job.save(force=True)  # inside the try: a database error here must not leak the temp dir either
+        _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    job = Job(user_id=user.id, source=name, factory=factory)
-    job.save(force=True)
-    _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
     return job
 
 
