@@ -57,8 +57,8 @@ $("form").addEventListener("submit", async (e) => {
     if (res.status === 202) {  // approval mode: the account exists but cannot log in yet
       setMode("login"); $("err").textContent = "Account created. You can log in once an admin approves it."; $("go").disabled = false; return;
     }
-    const { access_token, username } = await res.json();
-    try { localStorage.setItem("token", access_token); localStorage.setItem("username", username); } catch { throw new Error("The browser blocked local storage, so the login cannot be kept."); }
+    const { username } = await res.json();
+    try { localStorage.removeItem("token"); localStorage.setItem("username", username); } catch {}  // only the display name; the login itself is the refresh cookie
     location.replace("/");
   } catch (err) {
     $("err").textContent = err.message;
