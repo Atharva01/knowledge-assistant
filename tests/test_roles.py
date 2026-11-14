@@ -85,6 +85,19 @@ def test_a_demotion_that_would_leave_no_admin_is_rolled_back(_tmp_db):
         assert (stale_b.role, stale_b.status) == ("admin", "active")
 
 
+def test_approval_mode_refuses_signups_when_too_many_are_pending(real_auth, _tmp_db, monkeypatch):
+    from app import settings
+
+    monkeypatch.setenv("REGISTRATION_MODE", "approval")
+    monkeypatch.setattr(settings, "MAX_PENDING", 1)
+    assert client.post("/auth/signup", json={"username": "first", "password": "correct horse"}).status_code == 202
+    r = client.post("/auth/signup", json={"username": "second", "password": "correct horse"})
+    assert r.status_code == 503 and "waiting for approval" in r.json()["detail"]
+    with _tmp_db() as db:  # approving frees a slot
+        change_user(db, db.scalar(select(User).where(User.username == "first")), status="active")
+    assert client.post("/auth/signup", json={"username": "second", "password": "correct horse"}).status_code == 202
+
+
 def test_admins_are_not_limited_by_quotas(_tmp_db, monkeypatch):
     from app import settings
     from backend import quota

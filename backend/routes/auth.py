@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import settings
 from backend import quota
 from backend.auth import (
     UsernameTaken, authenticate, create_user, current_user, make_token, registration_mode, throttle,
@@ -36,6 +38,9 @@ def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)) 
     mode = registration_mode()
     if mode == "off":
         raise HTTPException(403, "sign-up is closed")
+    # The throttle is per address, so without a cap anyone could bury real requests under pending rows.
+    if mode == "approval" and db.scalar(select(func.count()).select_from(User).where(User.status == "pending")) >= settings.MAX_PENDING:
+        raise HTTPException(503, "too many accounts are waiting for approval, try again later")
     try:
         user = create_user(db, req.username, req.password, status="active" if mode == "open" else "pending")
     except ValueError as e:
