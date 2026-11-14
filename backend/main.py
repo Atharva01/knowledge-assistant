@@ -5,6 +5,7 @@ from pathlib import Path
 from ag_ui_langgraph import LangGraphAgent
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from alembic import command
 from alembic.config import Config
@@ -32,6 +33,9 @@ app.include_router(documents.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(threads.router)
+
+
+app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
 
 
 @app.get("/", include_in_schema=False)

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.auth import current_user
@@ -14,6 +14,20 @@ router = APIRouter(prefix="/threads", tags=["threads"])
 @router.get("", response_model=list[ThreadOut])
 def list_threads(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[Thread]:
     return list(db.scalars(select(Thread).where(Thread.user_id == user.id).order_by(Thread.created_at.desc())))
+
+
+@router.delete("/{thread_id}", status_code=204)
+async def delete_thread(thread_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
+    """Remove a conversation: its list entry, its saved transcript and the agent's memory of it."""
+    thread = db.get(Thread, thread_id)
+    if thread is None or thread.user_id != user.id:
+        raise HTTPException(404, "unknown thread")
+    db.execute(delete(Message).where(Message.thread_id == thread_id))
+    db.delete(thread)
+    db.commit()
+    agent = getattr(request.app.state, "chat_agent", None)
+    if agent is not None:
+        await agent.graph.checkpointer.adelete_thread(thread_id)
 
 
 @router.get("/{thread_id}/messages", response_model=list[MessageOut])
