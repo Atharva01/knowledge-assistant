@@ -122,6 +122,14 @@ def test_lockout_per_user_survives_a_new_session_and_clears_on_success(_tmp_db):
         assert not db.scalars(select(LoginAttempt).where(LoginAttempt.key.like("user:%"))).all()  # success clears the user's key
 
 
+def test_failures_from_one_address_do_not_lock_the_user_out_for_another():
+    for _ in range(settings.LOCKOUT_USER_FAILURES):
+        assert login(password="wrong password").status_code == 401
+    assert login().status_code == 429  # the attacker's address is locked out
+    owner = TestClient(app, client=("203.0.113.7", 50000))  # the real owner, elsewhere
+    assert owner.post("/auth/login", json={"username": "tester", "password": PASSWORD}).status_code == 200
+
+
 def test_lockout_per_address(_tmp_db):
     with _tmp_db() as db:
         db.add_all(User(username=f"user{i:02d}", password_hash=hash_password(PASSWORD)) for i in range(settings.LOCKOUT_IP_FAILURES))

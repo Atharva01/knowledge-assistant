@@ -56,7 +56,7 @@ AUTH_WINDOW_SECONDS = 300
 ACCESS_TOKEN_MINUTES = int(os.environ.get("ACCESS_TOKEN_MINUTES") or 15)  # life of the JWT the page sends; the signing secret comes from the JWT_SECRET environment variable
 REFRESH_TOKEN_DAYS = int(os.environ.get("REFRESH_TOKEN_DAYS") or 14)  # how long a login lasts without the person coming back
 REFRESH_REUSE_LEEWAY_SECONDS = 20  # a refresh token used this recently and presented again is a second tab, not theft: refused, family kept
-LOCKOUT_USER_FAILURES = 5  # wrong passwords for one username within LOCKOUT_MINUTES, then 429 (even for the right password)
+LOCKOUT_USER_FAILURES = 5  # wrong passwords for one username from one address within LOCKOUT_MINUTES, then 429 (even for the right password)
 LOCKOUT_IP_FAILURES = 20  # wrong passwords from one address within LOCKOUT_MINUTES, then 429
 LOCKOUT_MINUTES = 15
 

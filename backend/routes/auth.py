@@ -35,7 +35,7 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
     if user is None:
         login_failed(db, request, req.username)
         raise HTTPException(401, "wrong username or password")  # same message for both cases
-    login_succeeded(db, req.username)
+    login_succeeded(db, request, req.username)
     if user.status != "active":  # only said after the right password, so it does not reveal which names exist
         raise HTTPException(403, "your account is waiting for approval" if user.status == "pending" else "your account is disabled")
     return tokens(db, request, response, user)

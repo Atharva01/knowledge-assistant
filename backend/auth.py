@@ -104,19 +104,24 @@ def add_failure(db: Session, *keys: str) -> None:
     db.commit()
 
 
+def _user_key(request: Request, username: str) -> str:
+    """The per-user counter is per (username, address): keyed on the name alone, anyone could lock a known account out."""
+    return f"user:{normalize_username(username)}|{client_address(request)}"
+
+
 def refuse_if_locked(db: Session, request: Request, username: str) -> None:
-    """429 while this username (or this address) has too many recent wrong passwords."""
-    if (failures(db, f"user:{normalize_username(username)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
+    """429 while this username from this address (or this address alone) has too many recent wrong passwords."""
+    if (failures(db, _user_key(request, username), settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
             or failures(db, f"ip:{client_address(request)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_IP_FAILURES):
         raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)})
 
 
 def login_failed(db: Session, request: Request, username: str) -> None:
-    add_failure(db, f"user:{normalize_username(username)}", f"ip:{client_address(request)}")
+    add_failure(db, _user_key(request, username), f"ip:{client_address(request)}")
 
 
-def login_succeeded(db: Session, username: str) -> None:
-    db.execute(delete(LoginAttempt).where(LoginAttempt.key == f"user:{normalize_username(username)}"))
+def login_succeeded(db: Session, request: Request, username: str) -> None:
+    db.execute(delete(LoginAttempt).where(LoginAttempt.key == _user_key(request, username)))
     db.commit()
 
 
