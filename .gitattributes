@@ -1,0 +1,7 @@
+# Files that run on Linux must keep LF line endings even when checked out on Windows (CRLF breaks bash and Caddy).
+*.sh text eol=lf
+*.tftpl text eol=lf
+*.tf text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+Caddyfile text eol=lf
