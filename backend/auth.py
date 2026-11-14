@@ -3,18 +3,22 @@ JWT_SECRET must be set in the environment (or .env): tokens are only as private 
 import hashlib
 import hmac
 import os
+import re
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import settings
 from backend.db import get_db
-from backend.models import User
+from backend.models import Thread, User
 
 load_dotenv(settings.ROOT / ".env")  # does not override a variable already set in the shell
 _bearer = HTTPBearer(auto_error=False)  # auto_error off: a missing header becomes our own 401 below
@@ -41,8 +45,61 @@ def check_password(password: str, stored: str) -> bool:
 _DUMMY_HASH = hash_password("not-a-real-password")  # checked for unknown usernames so the response time does not reveal which exist
 
 
+USERNAME_RULE = "username must be 3-32 characters: letters, digits, _ . -"
+_USERNAME = re.compile(r"[a-z0-9_.-]{3,32}")
+
+
+def normalize_username(raw: str) -> str:
+    return raw.strip().lower()  # "Alice " and "alice" are the same account
+
+
+def signup_code() -> str:
+    return os.environ.get("SIGNUP_CODE", "")  # empty = sign-up is closed (accounts then come from `python -m backend.create_user`)
+
+
+class UsernameTaken(Exception):
+    pass
+
+
+def create_user(db: Session, username: str, password: str) -> User:
+    """The one place accounts are made (sign-up endpoint and the command line). The first account adopts the
+    conversations from before logins existed."""
+    username = normalize_username(username)
+    if not _USERNAME.fullmatch(username):
+        raise ValueError(USERNAME_RULE)
+    if not 8 <= len(password) <= 256:  # the cap keeps a huge password from turning into a huge scrypt job
+        raise ValueError("password must be 8-256 characters")
+    first = db.scalar(select(func.count()).select_from(User)) == 0
+    user = User(username=username, password_hash=hash_password(password))
+    db.add(user)
+    try:
+        db.flush()  # assigns user.id; the unique constraint catches two sign-ups for the same name at once
+    except IntegrityError:
+        db.rollback()
+        raise UsernameTaken(username) from None
+    if first:
+        db.execute(update(Thread).where(Thread.user_id.is_(None)).values(user_id=user.id))
+    db.commit()
+    return user
+
+
+_attempts: dict[tuple[str, str], deque] = {}  # (client address, "login"|"signup") -> times of recent attempts
+
+
+def throttle(request: Request, bucket: str) -> None:
+    """At most settings.AUTH_ATTEMPTS tries per window per address. ponytail: in memory and per process (we run one
+    worker); behind a reverse proxy the address is the proxy's, so let the proxy forward the real one or limit there."""
+    key, now = (request.client.host if request.client else "?", bucket), time.monotonic()
+    recent = _attempts.setdefault(key, deque())
+    while recent and now - recent[0] > settings.AUTH_WINDOW_SECONDS:
+        recent.popleft()
+    if len(recent) >= settings.AUTH_ATTEMPTS:
+        raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.AUTH_WINDOW_SECONDS)})
+    recent.append(now)
+
+
 def authenticate(db: Session, username: str, password: str) -> User | None:
-    user = db.scalar(select(User).where(User.username == username))
+    user = db.scalar(select(User).where(User.username == normalize_username(username)))
     ok = check_password(password, user.password_hash if user else _DUMMY_HASH)
     return user if user and ok else None
 
