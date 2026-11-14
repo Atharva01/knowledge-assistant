@@ -45,6 +45,31 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
 
+  quality:
+    name: Lint and types (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Findings are not zero yet, so this reports without blocking; make it blocking (and add it to ci-ok) once they are.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pyright
+
+  lockfile:
+    name: Lockfile matches pyproject
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - run: uv lock --check
+
   frontend:
     name: Frontend scripts
     runs-on: ubuntu-latest
@@ -105,7 +130,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [test, frontend, terraform, shell]
+    needs: [test, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded
