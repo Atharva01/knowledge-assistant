@@ -53,8 +53,8 @@ def normalize_username(raw: str) -> str:
     return raw.strip().lower()  # "Alice " and "alice" are the same account
 
 
-def signup_code() -> str:
-    return os.environ.get("SIGNUP_CODE", "")  # empty = sign-up is closed (accounts then come from `python -m backend.create_user`)
+def signup_open() -> bool:
+    return os.environ.get("SIGNUP_CLOSED", "").lower() not in {"1", "true", "yes"}  # off switch for public deployments
 
 
 class UsernameTaken(Exception):

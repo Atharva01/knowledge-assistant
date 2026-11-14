@@ -1,10 +1,8 @@
-import hmac
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from backend.auth import (
-    UsernameTaken, authenticate, create_user, current_user, make_token, signup_code, throttle,
+    UsernameTaken, authenticate, create_user, current_user, make_token, signup_open, throttle,
 )
 from backend.db import get_db
 from backend.models import User
@@ -15,7 +13,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.get("/options", response_model=OptionsOut)
 def options() -> OptionsOut:
-    return OptionsOut(signup=bool(signup_code()))
+    return OptionsOut(signup=signup_open())
 
 
 @router.post("/login", response_model=TokenOut)
@@ -30,11 +28,8 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)) ->
 @router.post("/signup", response_model=TokenOut, status_code=201)
 def signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)) -> TokenOut:
     throttle(request, "signup")
-    expected = signup_code()
-    if not expected:
+    if not signup_open():
         raise HTTPException(403, "sign-up is closed")
-    if not hmac.compare_digest(req.code.encode(), expected.encode()):  # constant time: the code cannot be guessed by timing
-        raise HTTPException(403, "wrong sign-up code")
     try:
         user = create_user(db, req.username, req.password)
     except ValueError as e:
