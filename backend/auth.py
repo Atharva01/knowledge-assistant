@@ -4,21 +4,21 @@ import hashlib
 import hmac
 import os
 import re
-import time
-from collections import deque
+import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import settings
 from backend.db import get_db
-from backend.models import User
+from backend.models import LoginAttempt, RefreshToken, User
 
 load_dotenv(settings.ROOT / ".env")  # does not override a variable already set in the shell
 _bearer = HTTPBearer(auto_error=False)  # auto_error off: a missing header becomes our own 401 below
@@ -89,19 +89,48 @@ def create_user(db: Session, username: str, password: str, role: str = "user", s
     return user
 
 
-_attempts: dict[tuple[str, str], deque] = {}  # (client address, "login"|"signup") -> times of recent attempts
+def client_address(request: Request) -> str:
+    return request.client.host if request.client else "?"  # behind the proxy this is the real address (uvicorn --proxy-headers)
 
 
-def throttle(request: Request, bucket: str) -> None:
-    """At most settings.AUTH_ATTEMPTS tries per window per address. ponytail: in memory and per process (we run one
-    worker); behind a reverse proxy the address is the proxy's, so let the proxy forward the real one or limit there."""
-    key, now = (request.client.host if request.client else "?", bucket), time.monotonic()
-    recent = _attempts.setdefault(key, deque())
-    while recent and now - recent[0] > settings.AUTH_WINDOW_SECONDS:
-        recent.popleft()
-    if len(recent) >= settings.AUTH_ATTEMPTS:
+def failures(db: Session, key: str, minutes: float) -> int:
+    since = datetime.now(UTC) - timedelta(minutes=minutes)
+    return db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == key, LoginAttempt.failed_at > since)) or 0
+
+
+def add_failure(db: Session, *keys: str) -> None:
+    db.add_all(LoginAttempt(key=k) for k in keys)
+    db.execute(delete(LoginAttempt).where(LoginAttempt.failed_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge old rows as we go
+    db.commit()
+
+
+def _user_key(request: Request, username: str) -> str:
+    """The per-user counter is per (username, address): keyed on the name alone, anyone could lock a known account out."""
+    return f"user:{normalize_username(username)}|{client_address(request)}"
+
+
+def refuse_if_locked(db: Session, request: Request, username: str) -> None:
+    """429 while this username from this address (or this address alone) has too many recent wrong passwords."""
+    if (failures(db, _user_key(request, username), settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
+            or failures(db, f"ip:{client_address(request)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_IP_FAILURES):
+        raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)})
+
+
+def login_failed(db: Session, request: Request, username: str) -> None:
+    add_failure(db, _user_key(request, username), f"ip:{client_address(request)}")
+
+
+def login_succeeded(db: Session, request: Request, username: str) -> None:
+    db.execute(delete(LoginAttempt).where(LoginAttempt.key == _user_key(request, username)))
+    db.commit()
+
+
+def throttle_signup(db: Session, request: Request) -> None:
+    """Every sign-up try counts: at most settings.AUTH_ATTEMPTS per window per address."""
+    key = f"signup:{client_address(request)}"
+    if failures(db, key, settings.AUTH_WINDOW_SECONDS / 60) >= settings.AUTH_ATTEMPTS:
         raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.AUTH_WINDOW_SECONDS)})
-    recent.append(now)
+    add_failure(db, key)
 
 
 def authenticate(db: Session, username: str, password: str) -> User | None:
@@ -111,8 +140,71 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
 
 
 def make_token(user: User) -> str:
-    expires = datetime.now(UTC) + timedelta(hours=settings.JWT_TTL_HOURS)
+    expires = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_MINUTES)
     return jwt.encode({"sub": str(user.id), "exp": expires}, secret(), algorithm="HS256")
+
+
+# ---- refresh tokens: opaque, stored as a hash, rotated on every use, revoked as a family when one is used twice
+REFRESH_COOKIE = "refresh_token"
+
+
+def _hash(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)  # SQLite hands datetimes back without a zone
+
+
+def issue_refresh(db: Session, user: User, family: str | None = None) -> str:
+    raw = secrets.token_urlsafe(48)
+    db.add(RefreshToken(user_id=user.id, token_hash=_hash(raw), family_id=family or uuid.uuid4().hex,
+                        expires_at=datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_DAYS)))
+    db.execute(delete(RefreshToken).where(RefreshToken.expires_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge long-dead rows
+    db.commit()
+    return raw
+
+
+def _revoke_family(db: Session, family: str) -> None:
+    now = datetime.now(UTC)
+    for row in db.scalars(select(RefreshToken).where(RefreshToken.family_id == family, RefreshToken.revoked_at.is_(None))):
+        row.revoked_at = now
+    db.commit()
+
+
+def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
+    """Trade a valid refresh token for its successor, or raise 401. A token that was already used is a copy: revoke the family,
+    unless it was used only moments ago (two tabs sharing the cookie): that one is refused but the family stays valid."""
+    unauthorized = HTTPException(401, "please log in again")
+    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash(raw))) if raw else None
+    if row is None or row.revoked_at is not None or _utc(row.expires_at) < datetime.now(UTC):
+        raise unauthorized
+    now = datetime.now(UTC)
+    # One statement claims the token, so two simultaneous requests cannot both win.
+    claimed = db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
+                         .values(used_at=now).execution_options(synchronize_session=False)).rowcount
+    db.commit()
+    if not claimed:
+        if now - _utc(row.used_at) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
+            _revoke_family(db, row.family_id)
+        raise unauthorized
+    user = db.get(User, row.user_id)
+    if user is None or user.status != "active":
+        raise unauthorized
+    return user, issue_refresh(db, user, row.family_id)
+
+
+def revoke_refresh(db: Session, raw: str | None) -> None:
+    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash(raw))) if raw else None
+    if row is not None:
+        _revoke_family(db, row.family_id)
+
+
+def set_refresh_cookie(response: Response, request: Request, raw: str) -> None:
+    """HttpOnly (scripts cannot read it), SameSite=Strict, only ever sent to /auth/*. Secure over HTTPS (COOKIE_SECURE overrides)."""
+    forced = os.environ.get("COOKIE_SECURE", "").lower()
+    secure = forced in {"1", "true", "yes"} if forced else request.url.scheme == "https"
+    response.set_cookie(REFRESH_COOKIE, raw, max_age=settings.REFRESH_TOKEN_DAYS * 86400, path="/auth", httponly=True, samesite="strict", secure=secure)
 
 
 def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:

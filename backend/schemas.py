@@ -20,6 +20,8 @@ class OptionsOut(BaseModel):
 
 
 class TokenOut(BaseModel):
+    expires_in: int = 900  # seconds the access token lives
+
     access_token: str
     token_type: str = "bearer"
     username: str

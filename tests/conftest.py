@@ -87,8 +87,6 @@ def tester(_tmp_db, monkeypatch):
 
     monkeypatch.setenv("JWT_SECRET", "t" * 40)
     monkeypatch.delenv("SIGNUP_CLOSED", raising=False)  # sign-up is open unless a test closes it
-    from backend import auth
-    auth._attempts.clear()  # the login/sign-up throttle must not carry over between tests
     with _tmp_db() as db:
         user = User(username="tester", password_hash=hash_password("correct horse"))
         db.add(user)

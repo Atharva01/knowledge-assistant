@@ -53,6 +53,11 @@ MAX_PENDING = int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for a
 
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300
-JWT_TTL_HOURS = 12  # how long a login lasts; the signing secret comes from the JWT_SECRET environment variable
+ACCESS_TOKEN_MINUTES = int(os.environ.get("ACCESS_TOKEN_MINUTES") or 15)  # life of the JWT the page sends; the signing secret comes from the JWT_SECRET environment variable
+REFRESH_TOKEN_DAYS = int(os.environ.get("REFRESH_TOKEN_DAYS") or 14)  # how long a login lasts without the person coming back
+REFRESH_REUSE_LEEWAY_SECONDS = 20  # a refresh token used this recently and presented again is a second tab, not theft: refused, family kept
+LOCKOUT_USER_FAILURES = 5  # wrong passwords for one username from one address within LOCKOUT_MINUTES, then 429 (even for the right password)
+LOCKOUT_IP_FAILURES = 20  # wrong passwords from one address within LOCKOUT_MINUTES, then 429
+LOCKOUT_MINUTES = 15
 
 DB_URL = f"sqlite:///{DATA / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic

@@ -72,3 +72,29 @@ class Usage(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     chats: Mapped[int] = mapped_column(default=0)
     uploads: Mapped[int] = mapped_column(default=0)
+
+
+class RefreshToken(Base):
+    """One refresh token. Only its SHA-256 is stored. Tokens rotate on every use inside a `family` (one login): using a token
+    a second time means it was copied, so the whole family is revoked (see backend/auth.py)."""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    family_id: Mapped[str] = mapped_column(index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LoginAttempt(Base):
+    """A failed login (keyed "user:<name>|<address>" and "ip:<address>") or a sign-up try ("signup:<address>"). In the database so the
+    lockout survives a restart."""
+
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(index=True)
+    failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
