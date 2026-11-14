@@ -14,7 +14,7 @@ from alembic import command
 from app import settings
 from app.retrieve import warm_up
 from backend.auth import secret
-from backend.routes import ask, auth, chat, documents, threads
+from backend.routes import admin, ask, auth, chat, documents, threads
 
 
 @asynccontextmanager
@@ -71,6 +71,7 @@ app.add_middleware(CapUploadSize)
 
 
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(documents.router)
 app.include_router(ask.router)
 app.include_router(chat.router)

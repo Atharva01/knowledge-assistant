@@ -21,6 +21,8 @@ def limits() -> dict[str, int]:
 def spend(db: Session, user: User, kind: str) -> None:
     """Count one `kind` ("chats" | "uploads") for today, or raise 429 when today's limit is used up. One SQL statement, so two
     simultaneous requests cannot both take the last slot."""
+    if user.role == "admin":  # operators are not limited
+        return
     limit, day, column = limits()[kind], today(), Usage.__table__.c[kind]
     if limit <= 0:  # 0 (or less) means unlimited, nothing to count
         return
