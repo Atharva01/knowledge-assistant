@@ -11,9 +11,11 @@ ollama pull nomic-embed-text:v1.5          # embeddings
 echo DEEPSEEK_API_KEY=... > .env          # answers
 echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
 python -m app.ingest docs/raw/paper.pdf   # PDFs are copied to docs/raw, markdown goes to docs/processed
-python -m backend.create_user alice       # accounts are invite-only: you create them here (the first one adopts old conversations)
+python -m backend.create_user alice       # create an account from the command line (the first account adopts old conversations)
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
 ```
+
+Sign-up on the login page is **closed unless `SIGNUP_CODE` is set** in `.env`; with it set, people who know the code can create their own account (every chat spends your LLM credits, so share the code carefully). Login and sign-up are limited to 10 attempts per 5 minutes per address. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
 
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
@@ -22,6 +24,7 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | Route | What |
 |---|---|
 | `POST /auth/login` | `{username, password}` returns a JWT (valid 12 hours); `GET /auth/me` returns the current user |
+| `POST /auth/signup` | `{username, password, code}` creates an account and returns a JWT; 403 when closed or the code is wrong, 409 when the name is taken, 429 when throttled. `GET /auth/options` says whether sign-up is on |
 | `POST /ask` | one-shot answer with sources (retrieve, then one LLM call) |
 | `POST /chat` | the agent, as AG-UI events (SSE). Body is the AG-UI `RunAgentInput` (`threadId`, `runId`, `messages`). Send only the new user message: the thread's history is kept server-side in `agent_state.db`. Reasoning events are filtered out |
 | `GET /` | the chat page (`backend/static/`: `index.html`, `app.css`, `app.js`, `markdown.js`; plain files, no build step; talks to `/chat`). `GET /login` is the sign-in page |
