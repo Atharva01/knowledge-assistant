@@ -24,8 +24,8 @@ class TokenOut(BaseModel):
 
 
 class QuotaOut(BaseModel):
-    chats: int  # questions left today
-    uploads: int  # uploads left today
+    chats: int | None  # questions left today (None: unlimited)
+    uploads: int | None  # uploads left today (None: unlimited)
 
 
 class UserOut(BaseModel):
