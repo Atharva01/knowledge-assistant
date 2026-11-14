@@ -1,6 +1,6 @@
 """Answer-level eval: the agent (agent/graph.py) versus one-shot answer() (app/inference.py) over eval/qa.jsonl.
 
-Run:  python -m eval.agent_run [--limit N]     (calls the DeepSeek API: about 2 calls per question for the agent)
+Run:  python -m eval.agent_run --owner <username> [--limit N]     (calls the DeepSeek API: about 2 calls per question for the agent)
 
 An answer is correct if its text contains ALL of the row's `answer_contains` strings (NFKC, lowercased,
 whitespace-collapsed). That is a strict, cheap proxy with no LLM judge: a right answer worded differently
@@ -18,7 +18,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.graph import build_agent
 from app.inference import answer
 from app.retrieve import retrieve
-from eval.run import QA, norm, pct
+from eval.run import QA, norm, owner_id, pct
 
 
 def correct(text: str, row: dict) -> bool:
@@ -30,18 +30,18 @@ def usage(messages) -> tuple[int, int]:
     return sum(m.usage_metadata["input_tokens"] for m in ai), sum(m.usage_metadata["output_tokens"] for m in ai)
 
 
-async def run_agent(agent, row: dict, i: int) -> dict:
+async def run_agent(agent, row: dict, i: int, owner: int) -> dict:
     t = time.perf_counter()
-    out = await agent.ainvoke({"messages": [HumanMessage(row["q"])]}, {"configurable": {"thread_id": f"q{i}", "user_id": None}}  # None: the legacy shared collection the evals were built on)
+    out = await agent.ainvoke({"messages": [HumanMessage(row["q"])]}, {"configurable": {"thread_id": f"q{i}", "user_id": owner}})
     msgs = out["messages"]
     tools = [m.name for m in msgs if isinstance(m, ToolMessage)]
     tokens_in, tokens_out = usage(msgs)
     return {"text": msgs[-1].text, "s": time.perf_counter() - t, "tools": tools, "tin": tokens_in, "tout": tokens_out}
 
 
-def run_oneshot(row: dict) -> dict:
+def run_oneshot(row: dict, owner: int) -> dict:
     t = time.perf_counter()
-    return {"text": answer(row["q"]).text, "s": time.perf_counter() - t}
+    return {"text": answer(row["q"], owner=owner).text, "s": time.perf_counter() - t}
 
 
 def summary(name: str, results: list[dict], ok: list[bool]) -> None:
@@ -53,14 +53,14 @@ def summary(name: str, results: list[dict], ok: list[bool]) -> None:
     print(line)
 
 
-async def main(limit: int | None) -> None:
+async def main(limit: int | None, owner: int) -> None:
     rows = [json.loads(l) for l in QA.read_text(encoding="utf-8").splitlines() if l.strip()][:limit]
-    retrieve("warm-up")  # first call loads the reranker; keep it out of the latencies
+    retrieve("warm-up", owner=owner)  # first call loads the reranker; keep it out of the latencies
     agent = build_agent(InMemorySaver())
     shot, agt = [], []
     for i, row in enumerate(rows):
-        shot.append(run_oneshot(row))
-        agt.append(await run_agent(agent, row, i))
+        shot.append(run_oneshot(row, owner))
+        agt.append(await run_agent(agent, row, i, owner))
         print(f"{i + 1:>2}/{len(rows)} oneshot={'ok ' if correct(shot[-1]['text'], row) else 'MISS'} "
               f"agent={'ok ' if correct(agt[-1]['text'], row) else 'MISS'} {agt[-1]['s']:5.1f}s tools={agt[-1]['tools']}  {row['q'][:60]}", flush=True)
     ok_shot = [correct(r["text"], row) for r, row in zip(shot, rows)]
@@ -82,4 +82,6 @@ async def main(limit: int | None) -> None:
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--limit", type=int)
-    asyncio.run(main(p.parse_args().limit))
+    p.add_argument("--owner", required=True, help="username whose library is evaluated")
+    args = p.parse_args()
+    asyncio.run(main(args.limit, owner_id(args.owner)))

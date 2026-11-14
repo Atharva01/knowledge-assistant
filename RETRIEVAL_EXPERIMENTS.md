@@ -2,6 +2,8 @@
 
 *As of 2026-11-12*
 
+> Numbers below were measured on the shared collection from before per-user libraries. The eval scripts now take `--owner <username>` and read that user's own library, so rerun them there to compare.
+
 ## Summary
 
 Reranking dense results with ragrefine's TinyBERT cross-encoder raised MRR from 0.64 to 0.80 on 56 gold questions. Changing the chunker made no measurable difference.
