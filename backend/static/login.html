@@ -9,26 +9,53 @@
 <body class="auth">
 <form id="form">
   <div class="eyebrow">DOCUMENT CHAT</div>
-  <h1>Welcome back.</h1>
+  <h1 id="heading">Welcome back.</h1>
   <label>Username <input id="user" autocomplete="username" required autofocus></label>
   <label>Password <input id="pass" type="password" autocomplete="current-password" required></label>
+  <label class="signup-only" hidden>Repeat password <input id="pass2" type="password" autocomplete="new-password"></label>
+  <label class="signup-only" hidden>Sign-up code <input id="code" autocomplete="off"></label>
   <div class="error-line" id="err" role="alert"></div>
   <button class="primary" id="go">Log in</button>
+  <button class="quiet" id="switch" type="button" hidden>New here? Create an account</button>
 </form>
 <script>
 const $ = (id) => document.getElementById(id);
+let mode = "login";  // "login" | "signup"
+const signupFields = document.querySelectorAll(".signup-only");
+
+function setMode(next) {
+  mode = next; $("err").textContent = "";
+  const signup = mode === "signup";
+  signupFields.forEach((f) => { f.hidden = !signup; });
+  $("pass2").required = $("code").required = signup;
+  $("pass").autocomplete = signup ? "new-password" : "current-password";
+  $("heading").textContent = signup ? "Create your account." : "Welcome back.";
+  $("go").textContent = signup ? "Create account" : "Log in";
+  $("switch").textContent = signup ? "Already have an account? Log in" : "New here? Create an account";
+}
+$("switch").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
+// offer sign-up only when the server has it switched on
+fetch("/auth/options").then((r) => r.json()).then((o) => { $("switch").hidden = !o.signup; }).catch(() => {});
+
+async function fail(res) {
+  let detail = ""; try { detail = (await res.json()).detail; } catch {}
+  if (res.status === 401) return "Wrong username or password.";
+  if (res.status === 429) return "Too many attempts. Please wait a few minutes and try again.";
+  return typeof detail === "string" && detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : `Something went wrong (${res.status}).`;
+}
+
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  $("go").disabled = true; $("err").textContent = "";
+  $("err").textContent = "";
+  if (mode === "signup" && $("pass").value !== $("pass2").value) { $("err").textContent = "The passwords do not match."; return; }
+  $("go").disabled = true;
   try {
-    const res = await fetch("/auth/login", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: $("user").value.trim(), password: $("pass").value }),
+    const body = { username: $("user").value.trim(), password: $("pass").value };
+    if (mode === "signup") body.code = $("code").value.trim();
+    const res = await fetch(mode === "signup" ? "/auth/signup" : "/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     });
-    if (!res.ok) {
-      let detail = ""; try { detail = (await res.json()).detail; } catch {}
-      throw new Error(res.status === 401 ? "Wrong username or password." : typeof detail === "string" && detail ? detail : `Login failed (${res.status}).`);
-    }
+    if (!res.ok) throw new Error(await fail(res));
     const { access_token, username } = await res.json();
     try { localStorage.setItem("token", access_token); localStorage.setItem("username", username); } catch { throw new Error("The browser blocked local storage, so the login cannot be kept."); }
     location.replace("/");
