@@ -92,7 +92,7 @@ def finish(job: Job, error: str | None = None) -> None:
 
 
 def mark_interrupted(factory: sessionmaker) -> None:
-    """At startup: a job still queued or running belongs to a process that no longer exists."""
+    """At startup: a job still queued or running belongs to a process that no longer exists. Requires a single uvicorn process: with several, one starting would fail the others' live jobs."""
     with factory() as db:
         db.execute(update(UploadJob).where(UploadJob.state.in_(("queued", "running")))
                    .values(state="failed", error="Interrupted by a restart. Upload it again.", finished_at=datetime.now(UTC)))
