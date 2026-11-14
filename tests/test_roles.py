@@ -111,10 +111,10 @@ def test_admins_are_not_limited_by_quotas(_tmp_db, monkeypatch):
 
 def test_existing_accounts_stay_active_after_the_migration(tmp_path, monkeypatch):
     """Upgrade a 0005 database that already holds a user: the new columns default to an active, ordinary user."""
-    from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, text
 
+    from alembic import command
     from app import settings
 
     monkeypatch.setattr(settings, "DB_URL", f"sqlite:///{tmp_path / 'm.db'}")

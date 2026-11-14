@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from dotenv import load_dotenv
@@ -94,13 +94,13 @@ def client_address(request: Request) -> str:
 
 
 def failures(db: Session, key: str, minutes: float) -> int:
-    since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    since = datetime.now(UTC) - timedelta(minutes=minutes)
     return db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == key, LoginAttempt.failed_at > since)) or 0
 
 
 def add_failure(db: Session, *keys: str) -> None:
     db.add_all(LoginAttempt(key=k) for k in keys)
-    db.execute(delete(LoginAttempt).where(LoginAttempt.failed_at < datetime.now(timezone.utc) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge old rows as we go
+    db.execute(delete(LoginAttempt).where(LoginAttempt.failed_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge old rows as we go
     db.commit()
 
 
@@ -140,7 +140,7 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
 
 
 def make_token(user: User) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_MINUTES)
+    expires = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_MINUTES)
     return jwt.encode({"sub": str(user.id), "exp": expires}, secret(), algorithm="HS256")
 
 
@@ -153,20 +153,20 @@ def _hash(raw: str) -> str:
 
 
 def _utc(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)  # SQLite hands datetimes back without a zone
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)  # SQLite hands datetimes back without a zone
 
 
 def issue_refresh(db: Session, user: User, family: str | None = None) -> str:
     raw = secrets.token_urlsafe(48)
     db.add(RefreshToken(user_id=user.id, token_hash=_hash(raw), family_id=family or uuid.uuid4().hex,
-                        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_DAYS)))
-    db.execute(delete(RefreshToken).where(RefreshToken.expires_at < datetime.now(timezone.utc) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge long-dead rows
+                        expires_at=datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_DAYS)))
+    db.execute(delete(RefreshToken).where(RefreshToken.expires_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge long-dead rows
     db.commit()
     return raw
 
 
 def _revoke_family(db: Session, family: str) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for row in db.scalars(select(RefreshToken).where(RefreshToken.family_id == family, RefreshToken.revoked_at.is_(None))):
         row.revoked_at = now
     db.commit()
@@ -177,9 +177,9 @@ def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
     unless it was used only moments ago (two tabs sharing the cookie): that one is refused but the family stays valid."""
     unauthorized = HTTPException(401, "please log in again")
     row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash(raw))) if raw else None
-    if row is None or row.revoked_at is not None or _utc(row.expires_at) < datetime.now(timezone.utc):
+    if row is None or row.revoked_at is not None or _utc(row.expires_at) < datetime.now(UTC):
         raise unauthorized
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # One statement claims the token, so two simultaneous requests cannot both win.
     claimed = db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
                          .values(used_at=now).execution_options(synchronize_session=False)).rowcount
