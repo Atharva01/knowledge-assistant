@@ -1,0 +1,37 @@
+# The app image: FastAPI backend + the static chat UI. Ollama (embeddings) and Caddy (HTTPS) are separate
+# containers, see docker-compose.yml. Everything that must survive a restart lives in /data (a mounted volume).
+
+FROM python:3.13-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+# --frozen: exactly what uv.lock says (CPU-only torch on Linux, see pyproject.toml); no project install, it is not a package
+RUN uv sync --frozen --no-dev --no-install-project
+
+
+FROM python:3.13-slim
+# libgl1 + libglib2.0-0: OpenCV (used by Docling's layout and OCR models) needs them; curl: the health check
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 1000 --create-home app && mkdir /data && chown app:app /data
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+COPY agent ./agent
+COPY backend ./backend
+
+ENV PATH=/app/.venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    DATA_DIR=/data \
+    HF_HOME=/data/hf \
+    ANONYMIZED_TELEMETRY=False
+# HF_HOME: the reranker and Docling models are downloaded on first use; keeping them in /data means once, not per container
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 CMD curl -fs http://localhost:8000/health || exit 1
+# --proxy-headers: behind Caddy the real client address is in X-Forwarded-For, and the login throttle is per address.
+# '*' is safe because port 8000 is never published, only the proxy can reach it.
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

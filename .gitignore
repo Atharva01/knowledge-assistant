@@ -19,3 +19,9 @@ agent_state.db*
 docs/processed/
 app.db*
 docs/raw/receipt.pdf
+
+# Local docker compose data, and Terraform state (it holds secrets) and provider downloads
+data/
+terraform/.terraform/
+terraform/*.tfstate*
+terraform/*.tfvars

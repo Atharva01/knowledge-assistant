@@ -1,0 +1,24 @@
+# Keep the build context small and keep secrets, data and dev files out of the image.
+.git
+.venv
+.env
+.claude
+.pytest_cache
+.coverage
+__pycache__
+*.py[oc]
+
+# data (lives in the /data volume, never in the image)
+chroma_db
+agent_state.db*
+app.db*
+docs
+
+# not needed at run time
+tests
+eval
+terraform
+deploy
+*.md
+codec_demo.py
+test_docling_ollama.py
