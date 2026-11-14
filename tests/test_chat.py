@@ -144,6 +144,7 @@ def test_cannot_write_into_someone_elses_thread(store, fake_rerank, _tmp_db):
 
 def test_old_thread_without_saved_transcript_falls_back_to_agent_memory(store, fake_rerank, _tmp_db, tester):
     import asyncio
+
     from backend.models import Thread
     with _tmp_db() as db:  # a conversation from before the transcript table: a thread row, no saved messages
         db.add(Thread(id="legacy", user_id=tester.id, title="old question"))
@@ -155,10 +156,10 @@ def test_old_thread_without_saved_transcript_falls_back_to_agent_memory(store, f
 
 
 def test_migration_matches_the_models(tmp_path):
-    from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, inspect
 
+    from alembic import command
     from app import settings
 
     cfg = Config(str(settings.ROOT / "alembic.ini"))

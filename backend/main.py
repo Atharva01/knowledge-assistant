@@ -3,15 +3,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from ag_ui_langgraph import LangGraphAgent
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 
-from alembic import command
-from alembic.config import Config
-
 from agent.graph import build_agent, open_checkpointer
+from alembic import command
 from app import settings
 from app.retrieve import warm_up
 from backend.auth import secret

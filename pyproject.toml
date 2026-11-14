@@ -29,8 +29,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "ruff>=0.17.5",
 ]
 
 # Linux (the Docker image) gets CPU-only torch: the default PyPI wheel drags in ~2 GB of CUDA libraries this app never uses.
@@ -43,3 +45,15 @@ torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.ruff]
+line-length = 160
+target-version = "py313"
+extend-exclude = ["alembic/versions"]  # generated files, left as alembic wrote them
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]  # FastAPI's Depends(...) in argument defaults is the intended style
+
+[tool.pyright]
+include = ["app", "agent", "backend", "eval"]

@@ -2,7 +2,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.auth import current_user, hash_password, check_password, make_token
+from backend.auth import check_password, current_user, hash_password, make_token
 from backend.main import app
 from backend.models import Message, Thread, User
 
