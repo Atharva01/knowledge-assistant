@@ -12,7 +12,7 @@ import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -168,19 +168,24 @@ def _revoke_family(db: Session, family: str) -> None:
 
 
 def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
-    """Trade a valid refresh token for its successor, or raise 401. A token that was already used is a copy: revoke the family."""
+    """Trade a valid refresh token for its successor, or raise 401. A token that was already used is a copy: revoke the family,
+    unless it was used only moments ago (two tabs sharing the cookie): that one is refused but the family stays valid."""
     unauthorized = HTTPException(401, "please log in again")
     row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash(raw))) if raw else None
     if row is None or row.revoked_at is not None or _utc(row.expires_at) < datetime.now(timezone.utc):
         raise unauthorized
-    if row.used_at is not None:
-        _revoke_family(db, row.family_id)
+    now = datetime.now(timezone.utc)
+    # One statement claims the token, so two simultaneous requests cannot both win.
+    claimed = db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
+                         .values(used_at=now).execution_options(synchronize_session=False)).rowcount
+    db.commit()
+    if not claimed:
+        if now - _utc(row.used_at) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
+            _revoke_family(db, row.family_id)
         raise unauthorized
     user = db.get(User, row.user_id)
     if user is None or user.status != "active":
         raise unauthorized
-    row.used_at = datetime.now(timezone.utc)
-    db.commit()
     return user, issue_refresh(db, user, row.family_id)
 
 
