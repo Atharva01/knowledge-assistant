@@ -58,6 +58,26 @@ def _tmp_db(tmp_path):
     engine.dispose()
 
 
+def settle(client, timeout=10):
+    """Wait until the caller's uploads have all finished (they ingest in a background thread); returns them, newest first."""
+    import time
+
+    end = time.time() + timeout
+    while time.time() < end:
+        jobs = client.get("/documents/jobs").json()
+        if all(j["state"] in ("done", "failed") for j in jobs):
+            return jobs
+        time.sleep(0.02)
+    raise AssertionError(f"uploads did not finish: {jobs}")
+
+
+@pytest.fixture(autouse=True)
+def _no_old_jobs():
+    from backend.routes import documents
+
+    documents._jobs.clear()  # jobs are kept per user id, and every test's user is id 1
+
+
 @pytest.fixture(autouse=True)
 def tester(_tmp_db, monkeypatch):
     """Every test is logged in as the user 'tester' unless it removes the override (tests/test_auth.py does)."""

@@ -2,7 +2,7 @@
 import asyncio
 
 import pytest
-from conftest import ScriptedModel
+from conftest import ScriptedModel, settle
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
@@ -59,12 +59,24 @@ def test_new_user_starts_with_an_empty_library_and_legacy_documents_are_hidden(s
 
 def test_upload_goes_to_the_users_own_space(user_store, tester, other, monkeypatch):
     seen = []
-    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None: seen.append(owner) or 1)
+    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: seen.append(owner) or 1)
     client.post("/documents", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")})
+    settle(client)
     act_as(other)
     client.post("/documents", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")})  # same file, another user
+    settle(client)
     assert seen == [tester.id, other.id]
     assert ingest.markdown_path("a.pdf", tester.id) != ingest.markdown_path("a.pdf", other.id)
+
+
+def test_a_user_only_sees_their_own_upload_jobs(tester, other, monkeypatch):
+    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: 1)
+    client.post("/documents", files={"file": ("mine.pdf", b"%PDF fake", "application/pdf")})
+    settle(client)
+    act_as(other)
+    assert client.get("/documents/jobs").json() == []
+    client.post("/documents", files={"file": ("theirs.pdf", b"%PDF fake", "application/pdf")})
+    assert [j["source"] for j in settle(client)] == ["theirs.pdf"]
 
 
 def run_agent(model, question, owner, tmp_path, name="s"):

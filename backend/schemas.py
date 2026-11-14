@@ -68,8 +68,15 @@ class MessageOut(BaseModel):
     content: str
 
 
-class IngestResponse(BaseModel):
-    doc_hash: str
+class JobOut(BaseModel):
+    """One upload being ingested in the background; the page polls GET /documents/jobs for these."""
+    id: str
     source: str
-    status: str  # "ingested" | "already_ingested"
-    chunks: int | None = None  # None when it was already ingested
+    state: str  # "queued" | "running" | "done" | "failed"
+    stage: str  # "waiting" | "preparing" | "reading" | "embedding" | "done"
+    done: int  # units finished in this stage (pages while reading, passages while embedding)
+    total: int
+    percent: int  # 0-100 over the whole job, never goes backwards
+    chunks: int | None = None  # passages stored; None while running or when it was already ingested
+    already_ingested: bool = False
+    error: str | None = None
