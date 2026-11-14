@@ -21,7 +21,7 @@ def test_prompt_numbers_chunks_and_includes_question():
 
 def test_answer_returns_text_and_sources_in_citation_order(monkeypatch):
     chunks = [chunk("alpha", 1), chunk("beta", 2)]
-    monkeypatch.setattr(a, "retrieve", lambda q: chunks)
+    monkeypatch.setattr(a, "retrieve", lambda q, owner=None: chunks)
     monkeypatch.setattr(a, "get_llm", fake_llm)
     result = a.answer("How much?")
     assert result.text == "It costs 2997 [1]." and result.sources == chunks
@@ -31,6 +31,6 @@ def test_no_chunks_means_no_llm_call(monkeypatch):
     def boom():
         raise AssertionError("must not call the LLM")
 
-    monkeypatch.setattr(a, "retrieve", lambda q: [])
+    monkeypatch.setattr(a, "retrieve", lambda q, owner=None: [])
     monkeypatch.setattr(a, "get_llm", boom)
     assert a.answer("anything") == a.Answer(a.NOT_FOUND, [])

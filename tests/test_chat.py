@@ -40,8 +40,8 @@ def _no_agent_left_behind():
         del app.state.chat_agent
 
 
-def test_chat_streams_the_agent_run_in_order(store, fake_rerank):
-    store.add_documents([Document(id="a:0", page_content="needle", metadata={
+def test_chat_streams_the_agent_run_in_order(user_store, fake_rerank):
+    user_store.add_documents([Document(id="a:0", page_content="needle", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     install(ScriptedModel(replies=[AIMessage(content="the answer")]))
     evs = events("question?")
@@ -54,8 +54,8 @@ def test_chat_streams_the_agent_run_in_order(store, fake_rerank):
     assert "prefetch" not in state  # the passage text stays out of what the browser receives
 
 
-def test_tool_calls_are_streamed(store, fake_rerank):
-    store.add_documents([Document(id="a:0", page_content="x", metadata={
+def test_tool_calls_are_streamed(user_store, fake_rerank):
+    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
     install(ScriptedModel(replies=[call, AIMessage(content="done")]))
@@ -100,8 +100,8 @@ def test_chat_records_the_thread_once_and_lists_it(store, fake_rerank):
     assert listed[0]["created_at"].endswith(("Z", "+00:00"))  # explicit UTC, not an ambiguous local time
 
 
-def test_thread_history_returns_questions_and_answers_only(store, fake_rerank):
-    store.add_documents([Document(id="a:0", page_content="x", metadata={
+def test_thread_history_returns_questions_and_answers_only(user_store, fake_rerank):
+    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
     install(ScriptedModel(replies=[call, AIMessage(content="first answer"), AIMessage(content="second answer")]))
@@ -149,7 +149,7 @@ def test_old_thread_without_saved_transcript_falls_back_to_agent_memory(store, f
         db.add(Thread(id="legacy", user_id=tester.id, title="old question"))
         db.commit()
     install(ScriptedModel(replies=[AIMessage(content="old answer")]))
-    cfg = {"configurable": {"thread_id": "legacy"}}
+    cfg = {"configurable": {"thread_id": "legacy", "user_id": tester.id}}
     asyncio.run(app.state.chat_agent.graph.ainvoke({"messages": [("user", "old question")]}, cfg))
     assert [m["content"] for m in client.get("/threads/legacy/messages").json()] == ["old question", "old answer"]
 

@@ -104,6 +104,12 @@ def store(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def user_store(store, tester):
+    """The logged-in test user's own collection (what /documents and the agent see for 'tester')."""
+    return vectorstore.get_vector_store(tester.id)
+
+
+@pytest.fixture
 def real_store(tmp_path, monkeypatch):
     """Temp Chroma store with the real Ollama embeddings (integration tests)."""
     yield from _tmp_store(tmp_path, monkeypatch, None)

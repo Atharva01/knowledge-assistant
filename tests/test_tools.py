@@ -47,7 +47,7 @@ def test_k_is_clamped(store, fake_rerank, monkeypatch):
     add(store, "a.pdf", 0, "x")
     seen = []
     real = tools.retrieve
-    monkeypatch.setattr(tools, "retrieve", lambda q, k, source=None: seen.append(k) or real(q, k=k, source=source))
+    monkeypatch.setattr(tools, "retrieve", lambda q, k, source=None, owner=None: seen.append(k) or real(q, k=k, source=source, owner=owner))
     search(k=500), search(k=0)
     assert seen == [settings.TOOL_MAX_K, 1]
 

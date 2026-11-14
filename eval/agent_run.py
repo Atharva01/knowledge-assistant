@@ -32,7 +32,7 @@ def usage(messages) -> tuple[int, int]:
 
 async def run_agent(agent, row: dict, i: int) -> dict:
     t = time.perf_counter()
-    out = await agent.ainvoke({"messages": [HumanMessage(row["q"])]}, {"configurable": {"thread_id": f"q{i}"}})
+    out = await agent.ainvoke({"messages": [HumanMessage(row["q"])]}, {"configurable": {"thread_id": f"q{i}", "user_id": None}}  # None: the legacy shared collection the evals were built on)
     msgs = out["messages"]
     tools = [m.name for m in msgs if isinstance(m, ToolMessage)]
     tokens_in, tokens_out = usage(msgs)

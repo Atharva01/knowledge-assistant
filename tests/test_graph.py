@@ -22,11 +22,11 @@ def add_doc(store):
     path.write_text("# Paper\n\n## 4.4 TTS\n\nTTFB 219ms\n", encoding="utf-8")
 
 
-def run(model, question, thread="t1", path=None):
+def run(model, question, thread="t1", path=None, owner=None):
     async def go():
         async with graph.open_checkpointer(str(path)) as saver:
             agent = graph.build_agent(saver, model=model)
-            return await agent.ainvoke({"messages": [HumanMessage(question)]}, {"configurable": {"thread_id": thread}})
+            return await agent.ainvoke({"messages": [HumanMessage(question)]}, {"configurable": {"thread_id": thread, "user_id": owner}})
     return asyncio.run(go())
 
 
