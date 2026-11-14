@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.auth import current_user
 from backend import quota
+from backend.auth import current_user
 from backend.db import get_session_factory
 from backend.models import Message, Thread, User
 

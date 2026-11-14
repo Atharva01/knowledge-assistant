@@ -15,8 +15,8 @@ from pathlib import Path
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import VlmConvertOptions, VlmPipelineOptions
 from docling.datamodel.vlm_engine_options import ApiVlmEngineOptions
-from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.models.inference_engines.vlm.base import VlmEngineType
 from docling.pipeline.vlm_pipeline import VlmPipeline
 
 # ---------------- fields ----------------

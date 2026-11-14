@@ -6,8 +6,21 @@ from sqlalchemy.orm import Session
 from app import settings
 from backend import quota
 from backend.auth import (
-    REFRESH_COOKIE, UsernameTaken, authenticate, create_user, current_user, issue_refresh, login_failed, login_succeeded,
-    make_token, refuse_if_locked, registration_mode, revoke_refresh, rotate_refresh, set_refresh_cookie, throttle_signup,
+    REFRESH_COOKIE,
+    UsernameTaken,
+    authenticate,
+    create_user,
+    current_user,
+    issue_refresh,
+    login_failed,
+    login_succeeded,
+    make_token,
+    refuse_if_locked,
+    registration_mode,
+    revoke_refresh,
+    rotate_refresh,
+    set_refresh_cookie,
+    throttle_signup,
 )
 from backend.db import get_db
 from backend.models import User

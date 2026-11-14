@@ -5,10 +5,10 @@ After upgrading an existing install nobody is an admin yet (migration 0006 makes
 import argparse
 import sys
 
+from alembic.config import Config
 from sqlalchemy import select
 
 from alembic import command
-from alembic.config import Config
 from app import settings
 from backend.auth import normalize_username
 from backend.db import SessionLocal
