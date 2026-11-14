@@ -40,8 +40,8 @@ def build_prompt(query: str, chunks: list[Document]) -> list[tuple[str, str]]:
     return [("system", SYSTEM), ("human", f"Context:\n{context}\n\nQuestion: {query}")]
 
 
-def answer(query: str) -> Answer:
-    chunks = retrieve(query)
+def answer(query: str, owner: int | None = None) -> Answer:
+    chunks = retrieve(query, owner=owner)
     if not chunks:  # empty store: no LLM call
         return Answer(NOT_FOUND, [])
     return Answer(get_llm().invoke(build_prompt(query, chunks)).text, chunks)

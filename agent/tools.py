@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 
 from app import settings
 from app.ingest import markdown_path
+from app.owner import current_owner
 from app.retrieve import retrieve
 from app.vectorstore import get_vector_store
 
@@ -20,7 +21,7 @@ NO_DOCS = "No documents have been ingested yet."
 
 def known_sources() -> set[str]:
     # ponytail: scans every chunk's metadata per call; fine for hundreds of chunks, keep a registry (SQL documents table) beyond that
-    return {m["source"] for m in get_vector_store().get(include=["metadatas"])["metadatas"]}
+    return {m["source"] for m in get_vector_store(current_owner()).get(include=["metadatas"])["metadatas"]}
 
 
 def _source_error(source: str | None) -> str | None:
@@ -62,7 +63,7 @@ def search_documents(query: str, source: str | None = None, k: int = 5) -> str:
         return "The query is empty; say what to search for."
     if error := _source_error(source):
         return error
-    docs = retrieve(query, k=max(1, min(k, settings.TOOL_MAX_K)), source=source)
+    docs = retrieve(query, k=max(1, min(k, settings.TOOL_MAX_K)), source=source, owner=current_owner())
     return format_chunks(docs) if docs else "No passages found."
 
 
@@ -80,7 +81,7 @@ def read_neighbors(source: str, chunk_index: int, window: int = 1) -> str:
     """
     if error := _source_error(source):
         return error
-    rows = get_vector_store().get(where={"source": source}, include=["documents", "metadatas"])
+    rows = get_vector_store(current_owner()).get(where={"source": source}, include=["documents", "metadatas"])
     docs = sorted(
         (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"])),
         key=lambda d: d.metadata["chunk_index"],
@@ -116,7 +117,7 @@ def get_outline(source: str) -> str:
     """
     if error := _source_error(source):
         return error
-    path = markdown_path(source)
+    path = markdown_path(source, current_owner())
     if not path.exists():
         return f"The text of {source} is not available."
     found = headings(path.read_text(encoding="utf-8"))
@@ -132,7 +133,7 @@ def list_documents() -> str:
     Use it when the question does not say which document it is about, or to get the exact
     file name that the other tools need as `source`.
     """
-    rows = get_vector_store().get(include=["metadatas"])["metadatas"]
+    rows = get_vector_store(current_owner()).get(include=["metadatas"])["metadatas"]
     if not rows:
         return NO_DOCS
     counts: dict[str, int] = {}
@@ -140,7 +141,7 @@ def list_documents() -> str:
         counts[m["source"]] = counts.get(m["source"], 0) + 1
     lines = []
     for source in sorted(counts):
-        path = markdown_path(source)
+        path = markdown_path(source, current_owner())
         title = next((t for _, _, t in headings(path.read_text(encoding="utf-8"))), "") if path.exists() else ""
         lines.append(f"{source} | {title or 'untitled'} | {counts[source]} passages")
     return _cap("\n".join(lines))
@@ -150,7 +151,7 @@ def _document_text(source: str) -> tuple[str | None, str | None]:
     """(markdown text, None) or (None, message for the model)."""
     if error := _source_error(source):
         return None, error
-    path = markdown_path(source)
+    path = markdown_path(source, current_owner())
     if not path.exists():
         return None, f"The text of {source} is not available."
     return path.read_text(encoding="utf-8"), None

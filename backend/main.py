@@ -12,7 +12,7 @@ from alembic.config import Config
 
 from agent.graph import build_agent, open_checkpointer
 from app import settings
-from app.retrieve import retrieve
+from app.retrieve import warm_up
 from backend.auth import secret
 from backend.routes import ask, auth, chat, documents, threads
 
@@ -21,7 +21,7 @@ from backend.routes import ask, auth, chat, documents, threads
 async def lifespan(app: FastAPI):
     secret()  # fail at startup, not at the first login, when JWT_SECRET is missing
     command.upgrade(Config(str(settings.ROOT / "alembic.ini")), "head")  # create/upgrade app.db; a no-op when it is current
-    retrieve("warm-up")  # pay the ~15 s model load at startup, not on the first user request
+    warm_up()  # pay the ~15 s model load at startup, not on the first user request
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
         app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False)
         yield

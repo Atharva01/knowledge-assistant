@@ -14,6 +14,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, web_fetch
 from app import settings
 from app.inference import get_llm
+from app.owner import current_owner
 from app.retrieve import retrieve
 
 TOOLS = [search_documents, read_neighbors, get_outline, list_documents, read_section, grep_document, web_fetch]
@@ -44,7 +45,7 @@ class Prefetch(AgentMiddleware):
 
     def before_agent(self, state: RagState, runtime) -> dict:
         question = next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
-        docs = retrieve(question) if question.strip() else []
+        docs = retrieve(question, owner=current_owner()) if question.strip() else []
         cited = [
             {k: d.metadata[k] for k in ("source", "chunk_index", "headings")} for d in docs
         ]

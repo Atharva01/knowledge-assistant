@@ -49,6 +49,7 @@ async def chat(
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept"))
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
+    run.config = {"configurable": {"user_id": user.id}}  # server-side: tells the agent whose documents it may search (app/owner.py)
 
     async def events():
         step, hidden, answers = "", set(), {}  # answers: message id -> text shown to the person, in order
