@@ -1,3 +1,4 @@
+import asyncio
 import json
 import types
 
@@ -169,9 +170,37 @@ def test_migration_matches_the_models(tmp_path):
 
 def test_chat_page_is_served():
     r = client.get("/")
-    assert r.status_code == 200 and "text/html" in r.headers["content-type"] and 'authed("/chat"' in r.text
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"] and "/static/app.js" in r.text
+    assert 'authed("/chat"' in client.get("/static/app.js").text  # the page's script talks to /chat
+    assert "--accent" in client.get("/static/app.css").text and "function markdown" in client.get("/static/markdown.js").text
     login = client.get("/login")  # public: it is where people without a token go
     assert login.status_code == 200 and "/auth/login" in login.text
+
+
+def test_delete_thread_removes_list_entry_transcript_and_agent_memory(store, fake_rerank, _tmp_db):
+    install(ScriptedModel(replies=[AIMessage(content="a1"), AIMessage(content="b1")]))
+    events("hello", thread="gone", run="r1", msg="m1")
+    events("keep me", thread="kept", run="r2", msg="m2")
+    assert client.delete("/threads/gone").status_code == 204
+    assert [t["id"] for t in client.get("/threads").json()] == ["kept"]
+    assert client.get("/threads/gone/messages").json() == []
+    state = asyncio.run(app.state.chat_agent.graph.aget_state({"configurable": {"thread_id": "gone"}}))
+    assert not state.values.get("messages")  # the agent's memory went with it
+    assert client.get("/threads/kept/messages").json()  # others are untouched
+    assert client.delete("/threads/gone").status_code == 404
+
+
+def test_cannot_delete_someone_elses_thread(_tmp_db):
+    from backend.models import Thread, User
+    with _tmp_db() as db:
+        other = User(username="other", password_hash="x$y")
+        db.add(other)
+        db.flush()
+        db.add(Thread(id="theirs", user_id=other.id, title="theirs"))
+        db.commit()
+    assert client.delete("/threads/theirs").status_code == 404
+    with _tmp_db() as db:
+        assert db.get(Thread, "theirs") is not None
 
 
 def test_chat_without_agent_is_503():
