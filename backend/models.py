@@ -58,6 +58,7 @@ class Run(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     thread_id: Mapped[str] = mapped_column(index=True)
     client_run_id: Mapped[str | None]  # the AG-UI runId the browser sent
+    request_id: Mapped[str | None]  # the X-Request-ID of the /chat request: joins this row to the log lines
     status: Mapped[str]  # "running" | "ok" | "error" | "cancelled"
     error: Mapped[str | None]  # exception class name of the first failed step, never its message
     model: Mapped[str | None]

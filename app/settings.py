@@ -34,6 +34,13 @@ PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling").strip().lower()
 if PDF_ENGINE not in {"docling", "docling-rs"}:  # a typo must stop the server, not quietly pick an engine
     raise ValueError(f"PDF_ENGINE must be 'docling' or 'docling-rs', not {PDF_ENGINE!r}")
 
+LOG_FORMAT = (os.environ.get("LOG_FORMAT") or "json").strip().lower()  # "json" (one object per line) or "text" (readable console)
+if LOG_FORMAT not in {"json", "text"}:
+    raise ValueError(f"LOG_FORMAT must be 'json' or 'text', not {LOG_FORMAT!r}")
+LOG_LEVEL = (os.environ.get("LOG_LEVEL") or "INFO").strip().upper()
+if LOG_LEVEL not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+    raise ValueError(f"LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, not {LOG_LEVEL!r}")
+
 # agent tools
 TOOL_MAX_K = 8  # most passages one tool call may return
 TOOL_MAX_WINDOW = 3  # most neighbouring passages read on each side of a hit

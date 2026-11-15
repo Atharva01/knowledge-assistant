@@ -61,11 +61,11 @@ def url_origin(url: str, said: str, context: str) -> str:
     return "this_run" if bare in context.casefold() else "unverified"
 
 
-def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: str | None) -> "RunRecorder":
+def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: str | None, request_id: str | None = None) -> "RunRecorder":
     """Record that a run began (so a crash leaves a 'running' row, not nothing) and return the recorder for it."""
     run_id = uuid.uuid4().hex
     with factory() as db:
-        db.add(Run(id=run_id, user_id=user_id, thread_id=thread_id, client_run_id=client_run_id, status="running"))
+        db.add(Run(id=run_id, user_id=user_id, thread_id=thread_id, client_run_id=client_run_id, request_id=request_id, status="running"))
         db.commit()
         said = "\n".join(db.scalars(select(Message.content).where(Message.thread_id == thread_id, Message.role == "user")))
     return RunRecorder(factory, run_id, said[-100_000:])

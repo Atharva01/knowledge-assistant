@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend import quota, trace
 from backend.auth import current_user
 from backend.db import get_session_factory
+from backend.logs import request_id_var
 from backend.models import Message, Thread, User
 
 router = APIRouter(tags=["chat"])
@@ -50,7 +51,7 @@ async def chat(
         quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept", ""))  # the encoder ignores it
-    recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id)
+    recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id, request_id_var.get())
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
     # server-side: tells the agent whose documents it may search (app/owner.py); the recorder writes the run's trace
     run.config = {"configurable": {"user_id": user.id}, "callbacks": [recorder]}

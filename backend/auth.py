@@ -210,7 +210,7 @@ def set_refresh_cookie(response: Response, request: Request, raw: str) -> None:
     response.set_cookie(REFRESH_COOKIE, raw, max_age=settings.REFRESH_TOKEN_DAYS * 86400, path="/auth", httponly=True, samesite="strict", secure=secure)
 
 
-def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:
     """FastAPI dependency: the logged-in user, or 401. Tests replace this one function."""
     unauthorized = HTTPException(401, "not logged in", headers={"WWW-Authenticate": "Bearer"})
     if creds is None:
@@ -222,6 +222,7 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer), 
     user = db.get(User, user_id)
     if user is None or user.status != "active":  # account deleted, disabled or never approved: a token already issued stops working at once
         raise unauthorized
+    request.state.user_id = user.id  # for the request log line (backend/logs.py)
     return user
 
 

@@ -135,6 +135,7 @@ class RunOut(BaseModel):
     id: str
     user_id: int
     thread_id: str
+    request_id: str | None  # the request id in the log lines of the /chat request that started this run
     status: str  # "running" | "ok" | "error" | "cancelled"
     error: str | None
     model: str | None

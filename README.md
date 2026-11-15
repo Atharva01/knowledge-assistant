@@ -77,6 +77,10 @@ Each account has its own library: its own Chroma collection, and its own folders
 python -m backend.claim_documents <username>
 ```
 
+## Logs
+
+One JSON object per line on stdout (`LOG_FORMAT=text` for a readable console; `LOG_LEVEL`, default `INFO`): time, level, logger, message, the request id, and the fields of the call. Every request gets an id (a well-formed inbound `X-Request-ID` of 8 to 64 letters, digits, `.`, `_`, `-` is kept, anything else replaced), returned in the `X-Request-ID` response header and written to `runs.request_id` (also in `GET /runs`), so a log line, a failed response and a run's trace join on that one id. Each request writes one `request` line when its response has finished (for `/chat`, when the stream ends): method, route template, path, status, `duration_ms`, `user_id` and client address; `/health` lines are at `DEBUG`. An exception is logged as its class and the last three places it passed (`exc_type`, `where`), never its message, which can carry secrets or document text.
+
 ## Agent tools (`agent/tools.py`, all read-only)
 
 `search_documents`, `read_neighbors`, `get_outline`, `list_documents`, `read_section`, `grep_document`.
