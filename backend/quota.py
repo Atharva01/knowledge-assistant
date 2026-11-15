@@ -1,4 +1,5 @@
 """Daily per-user limits on questions and uploads (every question spends LLM credits, every upload spends CPU)."""
+import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
@@ -8,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app import settings
+from backend.audit import event
 from backend.models import Usage, User
 
 
@@ -33,6 +35,7 @@ def spend(db: Session, user: User, kind: str) -> None:
     )).rowcount > 0
     db.commit()
     if not taken:
+        event("quota.exceeded", logging.WARNING, user_id=user.id, kind=kind, limit=limit)
         midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
         wait = int((midnight - datetime.now(UTC)).total_seconds()) + 1
         raise HTTPException(429, f"Daily limit of {limit} reached. It resets at midnight UTC.", headers={"Retry-After": str(wait)})

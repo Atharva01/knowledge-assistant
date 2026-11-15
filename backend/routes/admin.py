@@ -1,16 +1,14 @@
 """Operator routes: list accounts, approve / disable them, grant or remove the admin role."""
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.audit import event
 from backend.auth import require_admin
 from backend.db import get_db
 from backend.models import User
 from backend.schemas import AdminUserOut, AdminUserPatch
 
-log = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
@@ -46,5 +44,5 @@ def patch_user(user_id: int, patch: AdminUserPatch, db: Session = Depends(get_db
         change_user(db, user, patch.role, patch.status)
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
-    log.info("admin %s set %s: role=%s status=%s", admin.username, user.username, user.role, user.status)
+    event("admin.user_changed", admin_id=admin.id, admin=admin.username, target_id=user.id, target=user.username, role=user.role, status=user.status)
     return user
