@@ -2,7 +2,7 @@
 {$DOMAIN} {
 	encode gzip
 	request_body {
-		max_size 51MiB  # MAX_UPLOAD_MB (50) + 1 MB multipart framing: refuse a bigger body here, before the app spools it; raise both together
+		max_size {$BODY_CAP_MIB:51}MiB  # MAX_UPLOAD_MB + 1 MB multipart framing (docker-compose.yml works out BODY_CAP_MIB): refuse a bigger body here, before the app spools it
 	}
 	reverse_proxy app:8000 {
 		flush_interval -1  # send the streamed chat answer token by token instead of buffering it

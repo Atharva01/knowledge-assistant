@@ -34,6 +34,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (32+ random characters)}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       SIGNUP_CLOSED: ${SIGNUP_CLOSED:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}  # the app's own limit; Caddy's body cap below follows it
       FORWARDED_ALLOW_IPS: 172.29.250.2  # Caddy's address below: the only sender whose X-Forwarded-For uvicorn believes
     volumes:
       - ${DATA_ROOT:-./data}/app:/data  # on a Linux host this folder must be owned by uid 1000 (the image's user)
@@ -51,6 +52,9 @@ services:
         ipv4_address: 172.29.250.2  # fixed so the app can trust exactly this address (FORWARDED_ALLOW_IPS)
     environment:
       DOMAIN: ${DOMAIN:-:80}  # ":80" = plain HTTP (local); a host name = automatic HTTPS certificate
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+    # The Caddyfile's body cap is MAX_UPLOAD_MB + 1 (multipart framing); compose cannot add, so the shell does, then runs Caddy's default command.
+    command: ["sh", "-c", "export BODY_CAP_MIB=$$((MAX_UPLOAD_MB + 1)) && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ${DATA_ROOT:-./data}/caddy:/data  # certificates: keep them across restarts or Let's Encrypt rate limits bite
