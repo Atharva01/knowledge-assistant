@@ -71,8 +71,23 @@ def convert(path: Path, progress=None) -> str:
 
 
 def chunk(md: str) -> list[Document]:
-    """Markdown -> sections by heading -> size-capped chunks."""
-    chunks = [c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
+    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged into the previous. CHUNKER picks the implementation; the output is the same."""
+    return _chunk_rust(md) if settings.CHUNKER == "rust" else _chunk_python(md)
+
+
+def _chunk_rust(md: str) -> list[Document]:
+    try:
+        from rag_chunker import chunk as rust_chunk  # pyright: ignore[reportMissingImports]  # optional extra: uv sync --extra rust-chunker
+    except ImportError as e:
+        raise RuntimeError("CHUNKER=rust needs the rust-chunker extra: uv sync --extra rust-chunker (builds rust/chunker, needs a Rust toolchain)") from e
+    return [
+        Document(page_content=text, metadata={k: h for k, h in zip(HEADER_KEYS, headings, strict=True) if h is not None})
+        for text, headings in rust_chunk(md, settings.CHUNK_SIZE, settings.CHUNK_OVERLAP, settings.MIN_CHUNK)
+    ]
+
+
+def _chunk_python(md: str) -> list[Document]:
+    chunks =[c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
     merged: list[Document] = []
     for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
         if (merged and len(c.page_content) < settings.MIN_CHUNK
