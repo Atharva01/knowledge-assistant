@@ -64,7 +64,7 @@ const TOOLS = {
   search_documents: { cat: "search", label: (a) => `Searching ${a.source || "your documents"} for “${a.query ?? ""}”` },
   grep_document: { cat: "search", label: (a) => `Looking for “${a.pattern ?? ""}” in ${a.source ?? "a document"}` },
   read_section: { cat: "read", label: (a) => `Reading “${a.heading ?? "a section"}” in ${a.source ?? "a document"}` },
-  read_neighbors: { cat: "read", label: (a) => `Reading around passage ${a.chunk_index ?? ""} of ${a.source ?? "a document"}` },
+  read_neighbors: { cat: "read", label: (a) => `Reading more of ${a.source ?? "a document"}` },
   get_outline: { cat: "browse", label: (a) => `Opening the outline of ${a.source ?? "a document"}` },
   list_documents: { cat: "browse", label: () => "Listing your documents" },
 };
@@ -257,7 +257,7 @@ function dialog(kicker, title, body) {
 }
 function fillDocList() {
   $("#doc-list").innerHTML = state.docs.length ? state.docs.map((d, i) =>
-    `<div class="doc-row"><span class="file-icon">▧</span><div>${esc(d.source)}<small>${d.n_chunks} passages</small></div>` +
+    `<div class="doc-row"><span class="file-icon">▧</span><div>${esc(d.source)}</div>` +
     `<button class="quiet" data-doc-delete="${i}" aria-label="Delete ${esc(d.source)}" title="Delete document">${TRASH}</button></div>`).join("")
     : '<div class="empty">No documents yet.</div>';
   $("#doc-list").querySelectorAll("[data-doc-delete]").forEach((b) => b.addEventListener("click", () => confirmDeleteDoc(state.docs[+b.dataset.docDelete])));
@@ -295,9 +295,9 @@ function confirmDeleteDoc(d) {
 const active = (j) => j.state === "queued" || j.state === "running";
 function jobText(j) {
   if (j.state === "failed") return j.error;
-  if (j.state === "done") return j.already_ingested ? "Already in your library" : `✓ ${j.chunks} passages added`;
+  if (j.state === "done") return j.already_ingested ? "Already in your library" : "✓ Added to your library";
   if (j.stage === "reading") return `Reading page ${j.done} of ${j.total}`;
-  if (j.stage === "embedding") return j.total ? `Embedding passage ${j.done} of ${j.total}` : "Embedding…";
+  if (j.stage === "embedding") return "Indexing…";
   return j.state === "queued" ? "Waiting for earlier uploads…" : "Preparing…";
 }
 function updateBadge() {  // the Documents button shows the running upload's percent, else the document count
@@ -332,7 +332,7 @@ async function pollJobs() {
         if (old && active(old) && !active(j)) {
           finished = true;
           if (j.state === "failed") toast(`${j.source}: ${j.error}`);
-          else toast(j.already_ingested ? `${j.source} is already in your library` : `${j.source} is ready (${j.chunks} passages)`);
+          else toast(j.already_ingested ? `${j.source} is already in your library` : `${j.source} is ready`);
         }
         before.set(j.id, j);
       }
