@@ -2,12 +2,14 @@
 
 Every turn starts with a prefetch: the question is searched once up front, so easy questions need no tool call.
 Conversation memory is the checkpointer (one thread per `thread_id`); summarisation keeps long threads small."""
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from langchain.agents import AgentState, create_agent
 from langchain.agents.middleware import AgentMiddleware, SummarizationMiddleware, ToolCallLimitMiddleware
 from langchain.agents.middleware.types import PrivateStateAttr
+from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
@@ -48,7 +50,12 @@ class Prefetch(AgentMiddleware):
 
     def before_agent(self, state: RagState, runtime) -> dict:  # pyright: ignore[reportIncompatibleMethodOverride]  # narrows state to RagState on purpose
         question = next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
+        t0 = time.perf_counter()
         docs = retrieve(question, owner=current_owner()) if question.strip() else []
+        try:  # tells the run's trace recorder (backend/trace.py) which passages were shown; retrieve() fires no LangChain callback of its own
+            dispatch_custom_event("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs]})
+        except RuntimeError:  # called outside a run (a script or test invoking the node directly): nobody is listening
+            pass
         cited = [
             {k: d.metadata[k] for k in ("source", "chunk_index", "headings")} for d in docs
         ]

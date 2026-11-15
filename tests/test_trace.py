@@ -57,10 +57,11 @@ def test_a_run_with_a_tool_call_is_recorded_step_by_step(user_store, fake_rerank
     assert (run.user_id, run.thread_id, run.client_run_id, run.status, run.error) == (tester.id, "th", "client-run-1", "ok", None)
     assert (run.input_tokens, run.output_tokens, run.finished_at is not None) == (250, 30, True)
     steps = rows(_tmp_db, RunStep)
-    assert [(s.seq, s.kind) for s in steps] == [(1, "llm"), (2, "tool"), (3, "llm")]
-    assert steps[1].name == "list_documents" and steps[1].status == "ok" and steps[1].result_size > 0
-    assert steps[1].args == "{}"
-    assert [s.input_tokens for s in steps] == [100, None, 150]
+    assert [(s.seq, s.kind) for s in steps] == [(1, "prefetch"), (2, "llm"), (3, "tool"), (4, "llm")]
+    assert steps[0].detail == {"chunk_ids": ["a:0"]}  # the passages the automatic search put in front of the model
+    assert steps[2].name == "list_documents" and steps[2].status == "ok" and steps[2].result_size > 0
+    assert steps[2].args == "{}"
+    assert [s.input_tokens for s in steps] == [None, 100, None, 150]
 
 
 def test_the_saved_answer_points_at_its_run(store, fake_rerank, _tmp_db):
@@ -83,7 +84,8 @@ def test_a_failing_model_is_recorded_as_an_error_with_the_class_only(store, fake
     (run,) = rows(_tmp_db, Run)
     assert (run.status, run.error) == ("error", "RuntimeError")
     assert "secret detail" not in json.dumps([run.error] + [s.error for s in rows(_tmp_db, RunStep)])
-    (step,) = rows(_tmp_db, RunStep)
+    prefetch, step = rows(_tmp_db, RunStep)  # the automatic search worked, then the model call failed
+    assert (prefetch.kind, prefetch.status) == ("prefetch", "ok")
     assert (step.kind, step.status, step.error) == ("llm", "error", "RuntimeError")
 
 

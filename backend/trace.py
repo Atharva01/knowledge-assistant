@@ -6,7 +6,7 @@ result sizes, never prompts, answers or tool results. A failure in here is logge
 import logging
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.callbacks import AsyncCallbackHandler
 from sqlalchemy.orm import sessionmaker
@@ -33,11 +33,14 @@ class RunRecorder(AsyncCallbackHandler):
         self.steps: list[dict] = []
         self._seq = 0
 
-    def _begin(self, key, kind: str, name: str, **extra) -> None:
+    def _step(self, kind: str, name: str, **extra) -> dict:
         self._seq += 1
         step = {"seq": self._seq, "kind": kind, "name": name, "status": "ok", "error": None, "started_at": datetime.now(UTC),
                 "duration_ms": 0, "input_tokens": None, "output_tokens": None, "args": None, "result_size": None, "detail": None}
-        self.open[key] = (step | extra, time.perf_counter())
+        return step | extra
+
+    def _begin(self, key, kind: str, name: str, **extra) -> None:
+        self.open[key] = (self._step(kind, name, **extra), time.perf_counter())
 
     def _end(self, key, status: str = "ok", error: BaseException | None = None, **extra) -> None:
         if key not in self.open:
@@ -68,6 +71,12 @@ class RunRecorder(AsyncCallbackHandler):
 
     async def on_tool_error(self, error, *, run_id, **kwargs):
         self._end(run_id, "error", error)
+
+    async def on_custom_event(self, name, data, **kwargs):
+        if name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
+            ms = int(data["duration_ms"])
+            self.steps.append(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
+                                         started_at=datetime.now(UTC) - timedelta(milliseconds=ms)))
 
     def finish(self, status: str) -> None:
         """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled."""
