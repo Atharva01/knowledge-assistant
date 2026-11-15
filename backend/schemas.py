@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -104,3 +104,60 @@ class JobOut(BaseModel):
     chunks: int | None = None  # passages stored; None while running or when it was already ingested
     already_ingested: bool = False
     error: str | None = None
+
+
+def _as_utc(v: datetime) -> datetime:  # SQLite drops the timezone on read; we always store UTC
+    return v if v.tzinfo else v.replace(tzinfo=UTC)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+class StepOut(BaseModel):
+    """One step of an agent run (see backend/trace.py). Holds tool arguments and sizes, never prompts or results."""
+    model_config = ConfigDict(from_attributes=True)
+    seq: int
+    kind: str  # "prefetch" | "llm" | "tool" | "summarize"
+    name: str
+    status: str  # "ok" | "error" | "cancelled"
+    error: str | None
+    started_at: UtcDatetime
+    duration_ms: int
+    input_tokens: int | None
+    output_tokens: int | None
+    args: str | None
+    result_size: int | None
+    detail: dict | None
+
+
+class RunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    user_id: int
+    thread_id: str
+    status: str  # "running" | "ok" | "error" | "cancelled"
+    error: str | None
+    model: str | None
+    input_tokens: int
+    output_tokens: int
+    unsupported_citations: int
+    started_at: UtcDatetime
+    finished_at: UtcDatetime | None
+
+
+class RunDetailOut(RunOut):
+    citations: list[dict] | None
+    steps: list[StepOut]
+
+
+class RunStatsOut(BaseModel):
+    hours: int
+    runs: int
+    errors: int
+    cancelled: int
+    p50_ms: int | None  # median run duration; None when no run has finished in the window
+    p95_ms: int | None
+    input_tokens: int
+    output_tokens: int
+    runs_with_unsupported_citations: int
+    unverified_web_fetches: int  # web_fetch calls whose URL was not written by the person (this_run or unverified)

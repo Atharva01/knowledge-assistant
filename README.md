@@ -37,6 +37,8 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /threads` | conversations seen so far, newest first |
 | `DELETE /threads/{id}` | delete a conversation: list entry, saved transcript and the agent's memory of it |
 | `GET /threads/{id}/messages` | the saved transcript (questions and answers as the person saw them) |
+| `GET /runs` | the logged-in user's agent runs (an admin sees everyone's), newest first; filters `status`, `thread_id`, `tool`, `unsupported=true`, `limit`, `offset` |
+| `GET /runs/{id}` | one run with its ordered steps and checked citations; `GET /runs/stats?hours=24` gives run, error and token totals, p50 and p95 duration, and the counts of runs with unsupported citations and of web fetches whose URL the person did not write |
 | `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
 | `GET /health` | liveness |
 

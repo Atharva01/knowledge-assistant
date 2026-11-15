@@ -16,7 +16,7 @@ from app.retrieve import warm_up
 from backend import trace
 from backend.auth import secret
 from backend.db import SessionLocal
-from backend.routes import admin, ask, auth, chat, documents, threads
+from backend.routes import admin, ask, auth, chat, documents, runs, threads
 
 
 @asynccontextmanager
@@ -80,6 +80,7 @@ app.include_router(documents.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(threads.router)
+app.include_router(runs.router)
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
