@@ -63,6 +63,9 @@ class Run(Base):
     model: Mapped[str | None]
     input_tokens: Mapped[int] = mapped_column(default=0)
     output_tokens: Mapped[int] = mapped_column(default=0)
+    # each (file, heading) citation in the answer: {"source", "heading", "status": "supported" | "file_not_seen" | "heading_not_seen"}
+    citations: Mapped[list | None] = mapped_column(JSON)
+    unsupported_citations: Mapped[int] = mapped_column(default=0, server_default="0")  # how many of them are not "supported"
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

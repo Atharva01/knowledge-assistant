@@ -9,11 +9,10 @@ from typing import Annotated
 from langchain.agents import AgentState, create_agent
 from langchain.agents.middleware import AgentMiddleware, SummarizationMiddleware, ToolCallLimitMiddleware
 from langchain.agents.middleware.types import PrivateStateAttr
-from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, web_fetch
+from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, tell_recorder, web_fetch
 from app import settings
 from app.inference import get_llm
 from app.owner import current_owner
@@ -52,10 +51,8 @@ class Prefetch(AgentMiddleware):
         question = next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
         t0 = time.perf_counter()
         docs = retrieve(question, owner=current_owner()) if question.strip() else []
-        try:  # tells the run's trace recorder (backend/trace.py) which passages were shown; retrieve() fires no LangChain callback of its own
-            dispatch_custom_event("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs]})
-        except RuntimeError:  # called outside a run (a script or test invoking the node directly): nobody is listening
-            pass
+        # retrieve() fires no LangChain callback of its own, so the run's trace recorder (backend/trace.py) is told by hand
+        tell_recorder("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs]})
         cited = [
             {k: d.metadata[k] for k in ("source", "chunk_index", "headings")} for d in docs
         ]

@@ -85,7 +85,7 @@ async def chat(
             status = "error"
             raise
         finally:  # also runs when the person presses Stop: keep whatever was already written
-            recorder.finish(status)
+            recorder.finish(status, "\n".join(answers.values()))
             with factory() as db:
                 for text in answers.values():
                     if text.strip():

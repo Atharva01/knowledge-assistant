@@ -4,6 +4,7 @@
 tool call, buffers them in memory and writes once when the run ends. It keeps tool arguments (cut to 500 characters) and
 result sizes, never prompts, answers or tool results. A failure in here is logged by exception class and never reaches the user."""
 import logging
+import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,33 @@ from backend.models import Message, Run, RunStep
 
 log = logging.getLogger(__name__)
 ARGS_MAX = 500
+
+
+# "(paper.pdf, Section 3)", also after a ";". ponytail: a file name containing a comma or bracket is missed
+CITATION = re.compile(r"[(;]\s*([^(),;]+?\.pdf),\s*([^();\n]+)", re.IGNORECASE)
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def check_citations(answer: str, seen: dict[str, set[str]]) -> list[dict]:
+    """Every (file, heading) citation in `answer`, each marked "supported" when the model was shown that file and a section of
+    it with that heading (a heading path "A > B" counts for both parts, and a part may contain the cited words or the other way round)."""
+    out = []
+    for source, heading in CITATION.findall(answer):
+        source, heading = source.strip(), heading.strip()
+        shown = seen.get(_norm(source))
+        parts = {p for h in shown or () for p in (h, *h.split(" > "))}
+        want = _norm(heading)
+        if shown is None:
+            status = "file_not_seen"
+        elif want and any(want in p or p in want for p in parts if p):
+            status = "supported"
+        else:
+            status = "heading_not_seen"
+        out.append({"source": source[:200], "heading": heading[:200], "status": status})
+    return out
 
 
 def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: str | None) -> "RunRecorder":
@@ -46,6 +74,7 @@ class RunRecorder(AsyncCallbackHandler):
         self.factory, self.run_id = factory, run_id
         self.open: dict = {}  # LangChain run id -> (step, perf_counter at start)
         self.steps: list[dict] = []
+        self.seen: dict[str, set[str]] = {}  # file name (normalised) -> headings of the sections the model was shown; never stored
         self._seq = 0
 
     def _step(self, kind: str, name: str, **extra) -> dict:
@@ -88,18 +117,23 @@ class RunRecorder(AsyncCallbackHandler):
         self._end(run_id, "error", error)
 
     async def on_custom_event(self, name, data, **kwargs):
-        if name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
+        if name == "evidence":  # sent by the tools (agent/tools.py) for every file section the model was shown
+            for source, heading in data["sections"]:
+                self.seen.setdefault(_norm(source), set()).update([_norm(heading)] if heading else [])
+        elif name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
             ms = int(data["duration_ms"])
             self.steps.append(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
                                          started_at=datetime.now(UTC) - timedelta(milliseconds=ms)))
 
-    def finish(self, status: str) -> None:
-        """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled."""
+    def finish(self, status: str, answer: str = "") -> None:
+        """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled.
+        `answer` is only read to check its citations; it is not stored."""
         for key in list(self.open):
             self._end(key, "cancelled")
         steps = sorted(self.steps, key=lambda s: s["seq"])
         calls = [s for s in steps if s["kind"] in ("llm", "summarize")]
         failed = next((s["error"] for s in steps if s["status"] == "error"), None)
+        citations = check_citations(answer, self.seen)
         try:
             with self.factory() as db:
                 db.add_all(RunStep(run_id=self.run_id, **s) for s in steps)
@@ -110,6 +144,8 @@ class RunRecorder(AsyncCallbackHandler):
                     run.model = next((s["name"] for s in calls if s["kind"] == "llm"), None)
                     run.input_tokens = sum(s["input_tokens"] or 0 for s in calls)
                     run.output_tokens = sum(s["output_tokens"] or 0 for s in calls)
+                    run.citations = citations or None
+                    run.unsupported_citations = sum(c["status"] != "supported" for c in citations)
                     run.finished_at = datetime.now(UTC)
                 db.commit()
         except Exception as exc:  # the answer was already sent: losing its trace must not turn into an error  # noqa: BLE001

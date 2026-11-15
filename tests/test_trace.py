@@ -142,3 +142,39 @@ def test_a_trace_that_cannot_be_saved_does_not_raise(_tmp_db, tester, monkeypatc
     rec = trace.start(_tmp_db, tester.id, "th", None)
     monkeypatch.setattr(rec, "factory", lambda: (_ for _ in ()).throw(OSError("disk full")))
     rec.finish("ok")  # logged, not raised: the answer has already been sent
+
+
+def test_citations_are_checked_against_what_the_model_was_shown():
+    seen = {"a.pdf": {"intro", "methods > training"}}
+    check = trace.check_citations
+    assert check("(a.pdf, Intro)", seen)[0]["status"] == "supported"
+    assert check("(A.PDF,  training )", seen)[0]["status"] == "supported"  # case, spaces, one part of a heading path
+    assert check("(a.pdf, Results)", seen)[0]["status"] == "heading_not_seen"
+    assert check("(b.pdf, Intro)", seen)[0]["status"] == "file_not_seen"
+    two = check("see (a.pdf, Intro; b.pdf, Intro) and nothing else", seen)
+    assert [(c["source"], c["status"]) for c in two] == [("a.pdf", "supported"), ("b.pdf", "file_not_seen")]
+    assert check("no citations here, only a.pdf mentioned", seen) == []
+
+
+def test_a_run_stores_how_well_its_citations_are_backed(user_store, fake_rerank, _tmp_db):
+    user_store.add_documents([Document(id="a:0", page_content="needle", metadata={
+        "doc_hash": "a", "source": "a.pdf", "headings": "Intro > Setup", "chunk_index": 0, "n_chunks": 1})])
+    install(ScriptedModel(replies=[AIMessage(content="It is 5 (a.pdf, Setup). Also 7 (ghost.pdf, Intro).")]))
+    chat("how many?")
+    (run,) = rows(_tmp_db, Run)
+    assert run.citations == [{"source": "a.pdf", "heading": "Setup", "status": "supported"},
+                             {"source": "ghost.pdf", "heading": "Intro", "status": "file_not_seen"}]
+    assert run.unsupported_citations == 1
+
+
+def test_a_file_shown_only_by_a_tool_counts_as_seen(user_store, fake_rerank, _tmp_db, monkeypatch):
+    import agent.graph
+
+    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+        "doc_hash": "a", "source": "a.pdf", "headings": "Intro", "chunk_index": 0, "n_chunks": 1})])
+    monkeypatch.setattr(agent.graph, "retrieve", lambda *a, **k: [])  # the automatic search finds nothing
+    call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
+    install(ScriptedModel(replies=[call, AIMessage(content="(a.pdf, Methods)")]))
+    chat("what do you have?")
+    (run,) = rows(_tmp_db, Run)
+    assert [c["status"] for c in run.citations] == ["heading_not_seen"]  # the file was listed, but no such section was shown
