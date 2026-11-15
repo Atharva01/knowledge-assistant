@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
+from datetime import UTC, date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
 
 
 def now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Base):
@@ -18,6 +18,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str]  # scrypt, "salt$digest"
+    role: Mapped[str] = mapped_column(default="user", server_default="user")  # "user" | "admin"
+    status: Mapped[str] = mapped_column(default="active", server_default="active")  # "active" | "pending" (awaiting approval) | "disabled"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -59,3 +61,60 @@ class Document(Base):
     status: Mapped[str]  # "ingested" | "failed"
     error: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Usage(Base):
+    """What one user has spent on one UTC day (see backend/quota.py)."""
+
+    __tablename__ = "usage"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    chats: Mapped[int] = mapped_column(default=0)
+    uploads: Mapped[int] = mapped_column(default=0)
+
+
+class RefreshToken(Base):
+    """One refresh token. Only its SHA-256 is stored. Tokens rotate on every use inside a `family` (one login): using a token
+    a second time means it was copied, so the whole family is revoked (see backend/auth.py)."""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    family_id: Mapped[str] = mapped_column(index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LoginAttempt(Base):
+    """A failed login (keyed "user:<name>|<address>" and "ip:<address>") or a sign-up try ("signup:<address>"). In the database so the
+    lockout survives a restart."""
+
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(index=True)
+    failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UploadJob(Base):
+    """One upload's background ingest (see backend/routes/documents.py). Kept in the database so the list survives a restart."""
+
+    __tablename__ = "upload_jobs"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    source: Mapped[str]
+    state: Mapped[str]  # "queued" | "running" | "done" | "failed"
+    stage: Mapped[str]
+    done: Mapped[int] = mapped_column(default=0)
+    total: Mapped[int] = mapped_column(default=0)
+    percent: Mapped[int] = mapped_column(default=0)
+    chunks: Mapped[int | None]
+    already_ingested: Mapped[bool] = mapped_column(default=False)
+    error: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

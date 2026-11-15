@@ -4,6 +4,7 @@ Stop the server first (Chroma is a single-writer local store). Moves the collect
 markdown in docs/processed into that user's own spaces. Refuses if the user already has documents."""
 import shutil
 import sys
+from typing import cast
 
 import chromadb
 from sqlalchemy import select, update
@@ -22,7 +23,7 @@ def main() -> None:
         if user is None:
             sys.exit(f"no user {sys.argv[1]!r}")
         client = chromadb.PersistentClient(settings.CHROMA_PATH)
-        names = {c if isinstance(c, str) else c.name for c in client.list_collections()}
+        names = {cast(str, getattr(c, "name", c)) for c in client.list_collections()}  # some chromadb versions return plain names
         target = collection_name(user.id)
         if collection_name(None) not in names:
             sys.exit("there are no legacy documents to claim")

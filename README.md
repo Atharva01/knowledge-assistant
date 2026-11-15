@@ -12,10 +12,14 @@ echo DEEPSEEK_API_KEY=... > .env          # answers
 echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
 python -m app.ingest docs/raw/paper.pdf   # command-line ingest into the legacy shared collection (users upload in the page instead)
 python -m backend.create_user alice       # create an account from the command line 
-uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer)
+uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer, a starting process fails the unfinished upload jobs it finds)
 ```
 
-Sign-up on the login page is open: pick a username and password (the username is the only identity and is unique, case-insensitive). Every chat spends your LLM credits, so for a public deployment set `SIGNUP_CLOSED=true` in `.env` to switch it off and create accounts with the command above. Login and sign-up are limited to 10 attempts per 5 minutes per address. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
+Sign-up on the login page is open: pick a username and password (the username is the only identity and is unique, case-insensitive). Every chat spends your LLM credits, so for a public deployment set `REGISTRATION_MODE` in `.env`: `open` (default), `approval` (sign-up makes a pending account that an admin must enable; at most `MAX_PENDING` of them, default 50, then sign-up answers 503) or `off` (accounts only from the command line). `SIGNUP_CLOSED=true` still works as an alias for `off`. **Upgrading an existing install:** migration 0006 makes every existing account a plain user, so `/admin` stays closed (and `approval` sign-ups stay pending) until you run `python -m backend.manage_user <name> --admin` for one of them, as the first step after upgrading. For a new operator account use `python -m backend.create_user <name> --admin`; admins list and change accounts with `GET /admin/users` and `PATCH /admin/users/{id}`, or on the command line with `python -m backend.manage_user <name> --approve|--disable|--enable|--admin|--user`. The last active admin cannot be demoted or disabled, and admins are not limited by the daily quotas. Logins use a 15-minute access token (`ACCESS_TOKEN_MINUTES`) kept in the page's memory plus a 14-day refresh token (`REFRESH_TOKEN_DAYS`) in an HttpOnly, SameSite=Strict cookie that is rotated on every use (`Secure` over HTTPS, or force it with `COOKIE_SECURE=true`). Five wrong passwords for one username from one address (so strangers cannot lock the owner out), or 20 from one address, lock further logins for 15 minutes; sign-up is limited to 10 tries per 5 minutes per address. The counters live in the database, so a restart does not reset them. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
+
+Uploads must be real PDFs (the file's first bytes are checked) of at most 50 MB; set `MAX_UPLOAD_MB` in `.env` to change that. Larger files get a 413, other files a 415.
+
+Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
@@ -62,8 +66,14 @@ python -m backend.claim_documents <username>
 ```
 pytest                       # offline unit tests
 pytest -m integration        # real Ollama / DeepSeek
-python -m eval.run           # retrieval: recall, MRR, latency
-python -m eval.agent_run     # answers: agent vs one-shot (calls DeepSeek)
+python -m eval.run --owner <username>        # retrieval: recall, MRR, latency
+python -m eval.agent_run --owner <username>  # answers: agent vs one-shot (calls DeepSeek)
 ```
 
 Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
+
+## Decisions and limits
+
+Why the project is shaped this way (research assistant, no group ACL, SQLite + Chroma, single-server AWS) is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+What is not done: the Docker image has never been run and the Terraform has never been applied; the evals have not yet been run with the citation and groundedness metrics, so there are no recorded thresholds; the agent has no MCP server, sub-agents or write tools; and there is one server and one ingest worker, so no scaling out.

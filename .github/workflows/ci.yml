@@ -61,6 +61,31 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
 
+  quality:
+    name: Lint and types (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Findings are not zero yet, so this reports without blocking; make it blocking (and add it to ci-ok) once they are.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pyright
+
+  lockfile:
+    name: Lockfile matches pyproject
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - run: uv lock --check
+
   frontend:
     name: Frontend scripts
     runs-on: ubuntu-latest
@@ -114,14 +139,20 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
       - name: Audit the locked runtime dependencies
         run: |
+          # chromadb 1.5.9: five findings, four advisory ids (CVE-2026-45829, -45833 and two more), none with a fixed release. All are about the Chroma
+          # *server* HTTP API (/api/v2/tenants/...: pre-auth code injection, missing tenant checks in its RBAC). This app only runs
+          # chromadb embedded (PersistentClient in app/vectorstore.py and backend/claim_documents.py) and never starts the server.
+          # Delete these ignores when a fixed release exists, and before ever running `chroma run` or an HttpClient.
           uv export --frozen --no-dev --no-hashes --no-emit-project > requirements.txt
-          uvx pip-audit --no-deps --disable-pip -r requirements.txt
+          uvx pip-audit --no-deps --disable-pip -r requirements.txt \
+            --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
   # One check to require in branch protection instead of listing every job above.
   ci-ok:
     name: CI passed
     if: always()
-    needs: [branch-guard, test, frontend, terraform, shell]
+    needs: [branch-guard, test, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded

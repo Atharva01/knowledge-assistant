@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import cast
 
 from langchain_core.documents import Document
 from ragrefine import Candidate, CandidateSet, Refiner
@@ -37,7 +38,7 @@ def retrieve(
     candidates = CandidateSet(
         name="chroma",
         candidates=tuple(
-            Candidate(id=doc.id, text=doc.page_content, retrieval_rank=rank, retrieval_score=float(dist))
+            Candidate(id=cast(str, doc.id), text=doc.page_content, retrieval_rank=rank, retrieval_score=float(dist))
             for rank, (doc, dist) in enumerate(hits, start=1)
         ),
     )

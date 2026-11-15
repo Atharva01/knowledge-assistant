@@ -1,0 +1,5 @@
+{
+ "recorded": null,
+ "report": null,
+ "limits": {"groundedness_rate": null, "citation_accuracy": null, "hallucinated_citation_rate": null}
+}

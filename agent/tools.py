@@ -83,7 +83,7 @@ def read_neighbors(source: str, chunk_index: int, window: int = 1) -> str:
         return error
     rows = get_vector_store(current_owner()).get(where={"source": source}, include=["documents", "metadatas"])
     docs = sorted(
-        (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"])),
+        (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"], strict=True)),
         key=lambda d: d.metadata["chunk_index"],
     )
     indexes = [d.metadata["chunk_index"] for d in docs]
@@ -171,8 +171,8 @@ def read_section(source: str, heading: str, offset: int = 0) -> str:
         offset: character position to continue from (0 for the start of the section).
     """
     md, error = _document_text(source)
-    if error:
-        return error
+    if md is None or error:
+        return error or ""
     found = headings(md)
     want = heading.strip().lower()
     hits = [h for h in found if h[2].lower() == want] or [h for h in found if want and want in h[2].lower()]
@@ -205,8 +205,8 @@ def grep_document(source: str, pattern: str) -> str:
         pattern: text or regular expression to look for.
     """
     md, error = _document_text(source)
-    if error:
-        return error
+    if md is None or error:
+        return error or ""
     if not pattern.strip():
         return "The pattern is empty; say what to look for."
     try:

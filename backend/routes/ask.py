@@ -1,7 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import sessionmaker
 
 from app import inference
+from backend import quota
 from backend.auth import current_user
+from backend.db import get_session_factory
 from backend.models import User
 from backend.schemas import AskRequest, AskResponse, SourceOut
 
@@ -9,7 +12,13 @@ router = APIRouter(tags=["ask"])
 
 
 @router.post("/ask", response_model=AskResponse)
-def ask(req: AskRequest, user: User = Depends(current_user)) -> AskResponse:  # logged-in users only (every call spends LLM credits), over their own documents. Plain `def`: FastAPI runs it in a thread, so the blocking LLM call does not stall the server
+def ask(
+    req: AskRequest, factory: sessionmaker = Depends(get_session_factory), user: User = Depends(current_user),
+) -> AskResponse:
+    # logged-in users only (every call spends LLM credits), over their own documents.
+    # Plain `def`: FastAPI runs it in a thread, so the blocking LLM call does not stall the server
+    with factory() as db:
+        quota.spend(db, user, "chats")  # same daily count as /chat, or this route would sidestep the limit
     try:
         result = inference.answer(req.question, owner=user.id)
     except Exception as e:  # LLM/network failure: a bad gateway, not a server bug

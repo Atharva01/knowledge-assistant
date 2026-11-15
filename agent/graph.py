@@ -46,7 +46,7 @@ class Prefetch(AgentMiddleware):
 
     state_schema = RagState
 
-    def before_agent(self, state: RagState, runtime) -> dict:
+    def before_agent(self, state: RagState, runtime) -> dict:  # pyright: ignore[reportIncompatibleMethodOverride]  # narrows state to RagState on purpose
         question = next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
         docs = retrieve(question, owner=current_owner()) if question.strip() else []
         cited = [
@@ -67,12 +67,12 @@ class Prefetch(AgentMiddleware):
 
 def build_agent(checkpointer, model=None):
     model = model or get_llm()
-    return create_agent(
+    return create_agent(  # pyright: ignore[reportCallIssue]  # follows from the middleware typing mismatch below
         model,
         TOOLS,
         middleware=[
             Prefetch(),
-            ToolCallLimitMiddleware(run_limit=settings.AGENT_TOOL_CALLS, exit_behavior="continue"),
+            ToolCallLimitMiddleware(run_limit=settings.AGENT_TOOL_CALLS, exit_behavior="continue"),  # pyright: ignore[reportArgumentType]  # built-in middleware use their own state types
             SummarizationMiddleware(
                 model=model,
                 trigger=("tokens", settings.AGENT_SUMMARIZE_TOKENS),

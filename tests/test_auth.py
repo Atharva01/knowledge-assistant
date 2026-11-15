@@ -2,7 +2,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.auth import current_user, hash_password, check_password, make_token
+from backend.auth import check_password, current_user, hash_password, make_token
 from backend.main import app
 from backend.models import Message, Thread, User
 
@@ -32,7 +32,7 @@ def test_password_hash_round_trip():
 def test_login_gives_a_token_that_opens_the_api(logged_out):
     res = login()
     assert res.status_code == 200 and res.json()["username"] == "tester"
-    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json() == {"username": "tester"}
+    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json()["username"] == "tester"
 
 
 def test_wrong_password_and_unknown_user_look_the_same(logged_out):
@@ -100,16 +100,16 @@ def signup_page(logged_out):
 
 
 def test_signup_can_be_switched_off(logged_out, monkeypatch):
-    assert client.get("/auth/options").json() == {"signup": True}
+    assert client.get("/auth/options").json() == {"signup": True, "mode": "open"}
     monkeypatch.setenv("SIGNUP_CLOSED", "true")
-    assert client.get("/auth/options").json() == {"signup": False}
+    assert client.get("/auth/options").json() == {"signup": False, "mode": "off"}
     assert signup().status_code == 403
 
 
 def test_signup_creates_an_account_and_logs_in(signup_page):
     res = signup(username="  NewBie ")  # case and spaces do not matter
     assert res.status_code == 201 and res.json()["username"] == "newbie"
-    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json() == {"username": "newbie"}
+    assert client.get("/auth/me", headers=bearer(res.json()["access_token"])).json()["username"] == "newbie"
     assert login("NEWBIE", "long enough pw").status_code == 200  # and the account works for ordinary login
 
 
@@ -123,7 +123,8 @@ def test_signup_rejects_taken_name_and_weak_input(signup_page):
 
 def test_new_accounts_start_empty_and_never_inherit_conversations(signup_page, _tmp_db, tester):
     with _tmp_db() as db:
-        db.add_all([Thread(id="unowned", user_id=None, title="unowned"), Thread(id="testers", user_id=tester.id, title="testers")]); db.commit()
+        db.add_all([Thread(id="unowned", user_id=None, title="unowned"), Thread(id="testers", user_id=tester.id, title="testers")])
+        db.commit()
     first = signup(username="first").json()["access_token"]
     second = signup(username="second").json()["access_token"]
     assert client.get("/threads", headers=bearer(first)).json() == []  # not even the first account gets the unowned one

@@ -1,6 +1,9 @@
 # {$DOMAIN} is ":80" locally (plain HTTP) or a host name on the server (Caddy then gets a certificate by itself).
 {$DOMAIN} {
 	encode gzip
+	request_body {
+		max_size 51MiB  # MAX_UPLOAD_MB (50) + 1 MB multipart framing: refuse a bigger body here, before the app spools it; raise both together
+	}
 	reverse_proxy app:8000 {
 		flush_interval -1  # send the streamed chat answer token by token instead of buffering it
 	}
