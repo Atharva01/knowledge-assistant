@@ -71,3 +71,9 @@ python -m eval.agent_run --owner <username>  # answers: agent vs one-shot (calls
 ```
 
 Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
+
+## Decisions and limits
+
+Why the project is shaped this way (research assistant, no group ACL, SQLite + Chroma, single-server AWS) is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+What is not done: the Docker image has never been run and the Terraform has never been applied; the evals have not yet been run with the citation and groundedness metrics, so there are no recorded thresholds; the agent has no MCP server, sub-agents or write tools; and there is one server and one ingest worker, so no scaling out.
