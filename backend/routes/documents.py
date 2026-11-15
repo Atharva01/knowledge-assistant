@@ -1,3 +1,4 @@
+import logging
 import shutil
 import tempfile
 import threading
@@ -5,24 +6,28 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import ingest
+from app import ingest, settings
 from app.vectorstore import get_vector_store
+from backend import quota
 from backend.auth import current_user
 from backend.db import get_db, get_session_factory
-from backend.models import Document, User
+from backend.models import Document, UploadJob, User
 from backend.schemas import DocumentOut, JobOut
+
+log = logging.getLogger(__name__)
+READ_FAILED = "Could not read this PDF"  # what the user sees; the real exception goes to the log and documents.error
 
 # Every user has their own library: their own Chroma collection, PDFs and markdown (see app/vectorstore.py).
 router = APIRouter(prefix="/documents", tags=["documents"])
 _ingest_lock = threading.Lock()  # Chroma's local store has one writer: ingests and deletes take turns
 _worker = ThreadPoolExecutor(max_workers=1)  # one ingest at a time, in upload order; the rest show as "waiting"
-_jobs: dict[str, "Job"] = {}  # ponytail: in memory, so a server restart forgets them (the page then says "interrupted"); use a table if jobs must survive restarts
 
 # Where a job is on the 0-100 bar. Docling's page loop is by far the slowest part, so it gets most of the bar.
 READING = (3, 75)
@@ -42,28 +47,63 @@ class Job:
     chunks: int | None = None
     already_ingested: bool = False
     error: str | None = None
-    finished_at: float = 0.0
+    factory: sessionmaker | None = field(default=None, repr=False)  # where progress is saved; None = not saved (unit tests)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _saved_at: float = field(default=-1e9, repr=False)
 
     def update(self, stage: str, done: int = 0, total: int = 0) -> None:
         """Ingest progress callback (runs in the worker thread; Docling may call it from several threads)."""
         lo, hi = READING if stage in ("preparing", "reading") else EMBEDDING
         self.stage, self.done, self.total = stage, done, total
         self.percent = max(self.percent, lo + (hi - lo) * done // total if total else lo)  # max(): never backwards
+        self.save()
+
+    def save(self, force: bool = False) -> None:
+        """Write this job to the database. Progress writes are throttled to one a second (Docling reports every page); start and end are forced."""
+        if self.factory is None:
+            return
+        with self._lock:
+            if not force and time.monotonic() - self._saved_at < 1:
+                return
+            self._saved_at = time.monotonic()
+        try:
+            with self.factory() as db:  # a short session of its own, so a long ingest never holds a transaction open
+                row = db.get(UploadJob, self.id) or UploadJob(id=self.id, user_id=self.user_id)
+                row.source, row.state, row.stage, row.done, row.total, row.percent = self.source, self.state, self.stage, self.done, self.total, self.percent
+                row.chunks, row.already_ingested, row.error = self.chunks, self.already_ingested, self.error
+                row.finished_at = datetime.now(UTC) if self.state in ("done", "failed") else None
+                db.add(row)
+                db.commit()
+        except Exception:
+            if force:  # start and end must be recorded
+                raise
+            log.warning("could not save progress of job %s", self.id, exc_info=True)  # a progress bar is not worth aborting the ingest (e.g. sqlite "database is locked")
 
 
 def finish(job: Job, error: str | None = None) -> None:
-    job.state, job.error, job.finished_at = ("failed" if error else "done"), error, time.time()
+    job.state, job.error = ("failed" if error else "done"), error
     if not error:
         job.stage, job.percent = "done", 100
-    cutoff = time.time() - 3600  # forget finished jobs after an hour
-    for k in [k for k, j in _jobs.items() if j.finished_at and j.finished_at < cutoff]:
-        del _jobs[k]
+    job.save(force=True)
+    if job.factory is not None:
+        with job.factory() as db:  # forget finished jobs after a day
+            db.execute(delete(UploadJob).where(UploadJob.finished_at < datetime.now(UTC) - timedelta(hours=24)))
+            db.commit()
+
+
+def mark_interrupted(factory: sessionmaker) -> None:
+    """At startup: a job still queued or running belongs to a process that no longer exists. Requires a single uvicorn process: with several, one starting would fail the others' live jobs."""
+    with factory() as db:
+        db.execute(update(UploadJob).where(UploadJob.state.in_(("queued", "running")))
+                   .values(state="failed", error="Interrupted by a restart. Upload it again.", finished_at=datetime.now(UTC)))
+        db.commit()
 
 
 def run_job(job: Job, tmp: str, path: Path, doc_hash: str, factory: sessionmaker) -> None:
     try:
         with _ingest_lock:
             job.state = "running"
+            job.save(force=True)
             job.update("preparing")
             n = ingest.ingest(path, job.user_id, job.update)
         with factory() as db:
@@ -73,10 +113,10 @@ def run_job(job: Job, tmp: str, path: Path, doc_hash: str, factory: sessionmaker
     except FileExistsError as e:  # same file name already stored with different content
         finish(job, str(e))
     except Exception as e:  # Docling / embedding failure: keep a record of it too
-        message = f"{type(e).__name__}: {e}"[:500]
+        log.exception("ingest of %s failed", job.source)
         with factory() as db:
-            record(db, job.user_id, doc_hash, job.source, "failed", message)
-        finish(job, message)
+            record(db, job.user_id, doc_hash, job.source, "failed", f"{type(e).__name__}: {e}"[:500])
+        finish(job, READ_FAILED)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -106,20 +146,35 @@ def upload_document(
     name = Path(file.filename or "").name  # basename only: no path traversal; it becomes the stored `source`
     if not name.lower().endswith(".pdf"):
         raise HTTPException(415, "only .pdf files are supported")
+    head = file.file.read(5)
+    if head != b"%PDF-":  # the extension alone proves nothing
+        raise HTTPException(415, "this file is not a PDF")
+    with factory() as db:
+        quota.spend(db, user, "uploads")  # after the cheap checks, so a rejected file keeps its slot; a 413 mid-stream still counts (the bytes were already read)
     tmp = tempfile.mkdtemp()  # the job deletes it when it ends
     path = Path(tmp) / name
-    with open(path, "wb") as f:
-        shutil.copyfileobj(file.file, f)  # the upload is closed once this request ends, so it must be copied now
-    job = Job(user_id=user.id, source=name)
-    _jobs[job.id] = job
-    _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
+    try:
+        with open(path, "wb") as f:  # the upload is closed once this request ends, so it must be copied now
+            f.write(head)
+            size = len(head)
+            while block := file.file.read(1 << 20):
+                size += len(block)
+                if size > settings.MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB")
+                f.write(block)
+        job = Job(user_id=user.id, source=name, factory=factory)
+        job.save(force=True)  # inside the try: a database error here must not leak the temp dir either
+        _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return job
 
 
 @router.get("/jobs", response_model=list[JobOut])
-def list_jobs(user: User = Depends(current_user)) -> list[Job]:
-    """This user's uploads (running, waiting and recently finished), newest first."""
-    return [j for j in reversed(list(_jobs.values())) if j.user_id == user.id]
+def list_jobs(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[UploadJob]:
+    """This user's uploads (running, waiting and finished in the last day), newest first."""
+    return list(db.scalars(select(UploadJob).where(UploadJob.user_id == user.id).order_by(UploadJob.created_at.desc(), UploadJob.id.desc())))
 
 
 @router.delete("/{doc_hash}", status_code=204)

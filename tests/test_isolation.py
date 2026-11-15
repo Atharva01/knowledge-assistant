@@ -60,10 +60,10 @@ def test_new_user_starts_with_an_empty_library_and_legacy_documents_are_hidden(s
 def test_upload_goes_to_the_users_own_space(user_store, tester, other, monkeypatch):
     seen = []
     monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: seen.append(owner) or 1)
-    client.post("/documents", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")})
+    client.post("/documents", files={"file": ("a.pdf", b"%PDF-fake", "application/pdf")})
     settle(client)
     act_as(other)
-    client.post("/documents", files={"file": ("a.pdf", b"%PDF fake", "application/pdf")})  # same file, another user
+    client.post("/documents", files={"file": ("a.pdf", b"%PDF-fake", "application/pdf")})  # same file, another user
     settle(client)
     assert seen == [tester.id, other.id]
     assert ingest.markdown_path("a.pdf", tester.id) != ingest.markdown_path("a.pdf", other.id)
@@ -71,11 +71,11 @@ def test_upload_goes_to_the_users_own_space(user_store, tester, other, monkeypat
 
 def test_a_user_only_sees_their_own_upload_jobs(tester, other, monkeypatch):
     monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: 1)
-    client.post("/documents", files={"file": ("mine.pdf", b"%PDF fake", "application/pdf")})
+    client.post("/documents", files={"file": ("mine.pdf", b"%PDF-fake", "application/pdf")})
     settle(client)
     act_as(other)
     assert client.get("/documents/jobs").json() == []
-    client.post("/documents", files={"file": ("theirs.pdf", b"%PDF fake", "application/pdf")})
+    client.post("/documents", files={"file": ("theirs.pdf", b"%PDF-fake", "application/pdf")})
     assert [j["source"] for j in settle(client)] == ["theirs.pdf"]
 
 
@@ -109,10 +109,10 @@ def test_an_agent_run_without_a_user_fails_loudly(store, fake_rerank, tmp_path):
 
 
 def test_migration_keeps_existing_document_rows_as_legacy(tmp_path):
-    from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, text
 
+    from alembic import command
     from app import settings
 
     cfg = Config(str(settings.ROOT / "alembic.ini"))

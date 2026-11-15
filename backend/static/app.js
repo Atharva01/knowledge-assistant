@@ -4,12 +4,38 @@ const $ = (s) => document.querySelector(s);
 
 // ---------- small helpers ----------
 function store(key, val) { try { return val === undefined ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; } }
-function logout() { try { for (const k of ["token", "username", "thread"]) localStorage.removeItem(k); } catch {} location.replace("/login"); }  // the open thread belongs to this user
-if (!store("token")) logout(); // not logged in: go to the login page before doing anything else
+function logout() {
+  const leave = () => { try { for (const k of ["token", "username", "thread"]) localStorage.removeItem(k); } catch {} location.replace("/login"); };  // the open thread belongs to this user
+  fetch("/auth/logout", { method: "POST" }).then(leave, leave);  // the server forgets the refresh token; leave either way
+}
 
-// every request carries the login token; a 401 (expired or invalid) sends the person back to log in
+// The access token lives only in this variable (short-lived, gone on reload). The long-lived refresh token is an HttpOnly cookie
+// the page cannot read; POST /auth/refresh trades it for a new access token and rotates the cookie.
+let access = null, accessExpires = 0, refreshing = null;
+function refresh() {
+  refreshing ||= fetch("/auth/refresh", { method: "POST" })
+    .then(async (res) => {
+      if (!res.ok) throw new Error("not logged in");
+      const body = await res.json();
+      access = body.access_token; accessExpires = Date.now() + body.expires_in * 1000; store("username", body.username);
+    })
+    .finally(() => { refreshing = null; });  // one refresh at a time: a second one would present the already-rotated token
+  return refreshing;
+}
+async function token() {
+  if (!access || Date.now() > accessExpires - 60000) await refresh();  // renew a minute early so a long answer is not cut off
+  return access;
+}
+token().catch(logout);  // not logged in: go to the login page before doing anything else
+
+// every request carries the access token; on a 401 refresh once and retry, then give up and go to the login page
 async function authed(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${store("token")}` } });
+  const send = async () => fetch(path, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${await token()}` } });
+  let res;
+  try {
+    res = await send();
+    if (res.status === 401) { access = null; res = await send(); }
+  } catch { logout(); return new Response(null, { status: 401 }); }
   if (res.status === 401) logout();
   return res;
 }
