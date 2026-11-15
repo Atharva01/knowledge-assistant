@@ -59,11 +59,21 @@ def clean_markdown(md: str) -> str:
 def convert(path: Path, progress=None) -> str:
     """PDF -> cleaned markdown (the text that is both stored on disk and chunked).
     `progress(stage, done, total)` is told how far Docling is, page by page."""
-    from docling.datamodel.progress import ConversionProgressKind
-    from docling.document_converter import DocumentConverter  # lazy: importing it takes seconds, and tools only need markdown_path
+    # lazy imports: loading either engine takes seconds, and the agent's tools only need markdown_path
+    if settings.PDF_ENGINE == "docling-rs":
+        from docling_rs import DocumentConverter  # pyright: ignore[reportMissingImports]  # optional extra (uv sync --extra rust); same API as Docling, see spike/REPORT.md
 
-    def on_event(event) -> None:  # Docling logs and ignores errors raised here, so a bad UI callback cannot break an ingest
-        if progress and event.kind == ConversionProgressKind.PAGE_COMPLETED:
+        def page_done(event) -> bool:  # docling.rs has no ConversionProgressKind: its page events carry completed_pages
+            return getattr(event, "completed_pages", None) is not None
+    else:
+        from docling.datamodel.progress import ConversionProgressKind
+        from docling.document_converter import DocumentConverter
+
+        def page_done(event) -> bool:
+            return event.kind == ConversionProgressKind.PAGE_COMPLETED
+
+    def on_event(event) -> None:  # the engine logs and ignores errors raised here, so a bad UI callback cannot break an ingest
+        if progress and page_done(event):
             progress("reading", event.completed_pages, event.total_pages)
 
     result = DocumentConverter().convert(str(path), progress_callback=on_event if progress else None)
