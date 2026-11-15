@@ -1,11 +1,12 @@
 """Retrieval eval: recall@k, MRR and latency per config over eval/qa.jsonl.
 
-Run (after `python -m app.ingest <pdfs>`):  python -m eval.run
+Run:  python -m eval.run --owner <username>   (the PDFs must be in that user's library: upload them in the UI)
 
 A chunk counts as relevant if it comes from the row's `source` and its text contains ALL
 `answer_contains` strings (NFKC, lowercased, whitespace-collapsed). Labels therefore survive
 re-chunking, and no LLM judge is needed.
 """
+import argparse
 import json
 import re
 import sys
@@ -13,8 +14,13 @@ import time
 import unicodedata
 from pathlib import Path
 
+from sqlalchemy import select
+
 from app.retrieve import retrieve
 from app.vectorstore import get_vector_store
+from backend.auth import normalize_username
+from backend.db import SessionLocal
+from backend.models import User
 
 QA = Path(__file__).with_name("qa.jsonl")
 KS = (1, 3, 5)
@@ -29,13 +35,22 @@ def key(meta: dict) -> str:  # same as the chunk id: "{doc_hash}:{chunk_index}"
     return f"{meta['doc_hash']}:{meta['chunk_index']}"
 
 
-def dense(query: str) -> list[str]:
-    hits = get_vector_store().similarity_search_with_score(query, k=POOL)
+def owner_id(username: str) -> int:
+    """The id of the user whose library is evaluated (each user has their own Chroma collection)."""
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == normalize_username(username)))
+    if user is None:
+        sys.exit(f"no user named {username!r}")
+    return user.id
+
+
+def dense(query: str, owner: int) -> list[str]:
+    hits = get_vector_store(owner).similarity_search_with_score(query, k=POOL)
     return [key(d.metadata) for d, _ in hits]
 
 
-def reranked(query: str) -> list[str]:  # the real app.retrieve path, full pool so ranks beyond k are visible
-    return [key(d.metadata) for d in retrieve(query, k=POOL, n=POOL)]
+def reranked(query: str, owner: int) -> list[str]:  # the real app.retrieve path, full pool so ranks beyond k are visible
+    return [key(d.metadata) for d in retrieve(query, k=POOL, n=POOL, owner=owner)]
 
 
 CONFIGS = {"dense": dense, "rerank": reranked}
@@ -45,12 +60,12 @@ def pct(sorted_ms: list[float], p: float) -> float:
     return sorted_ms[int(p * (len(sorted_ms) - 1))]
 
 
-def main() -> None:
+def main(owner: int) -> None:
     rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()]
-    stored = get_vector_store().get(include=["documents", "metadatas"])
+    stored = get_vector_store(owner).get(include=["documents", "metadatas"])
     corpus = {key(m): (norm(d), m["source"]) for d, m in zip(stored["documents"], stored["metadatas"])}
     if not corpus:
-        sys.exit("store is empty: run `python -m app.ingest <file.pdf>` first")
+        sys.exit("this user's library is empty: upload the PDFs in the UI first")
 
     relevant = []
     for r in rows:
@@ -69,11 +84,11 @@ def main() -> None:
     print("\n" + header + "\n" + "-" * len(header))
     misses = {}
     for name, fn in CONFIGS.items():
-        fn(rows[0]["q"])  # warm-up: first call loads the embedding model
+        fn(rows[0]["q"], owner)  # warm-up: first call loads the embedding model
         ranks, lat = [], []
         for r, rel in zip(rows, relevant):
             t = time.perf_counter()
-            ranked = fn(r["q"])
+            ranked = fn(r["q"], owner)
             lat.append((time.perf_counter() - t) * 1000)
             ranks.append(next((i for i, k in enumerate(ranked, 1) if k in rel), None))
         lat.sort()
@@ -88,4 +103,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--owner", required=True, help="username whose library is evaluated")
+    main(owner_id(parser.parse_args().owner))

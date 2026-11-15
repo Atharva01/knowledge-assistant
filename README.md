@@ -66,8 +66,8 @@ python -m backend.claim_documents <username>
 ```
 pytest                       # offline unit tests
 pytest -m integration        # real Ollama / DeepSeek
-python -m eval.run           # retrieval: recall, MRR, latency
-python -m eval.agent_run     # answers: agent vs one-shot (calls DeepSeek)
+python -m eval.run --owner <username>        # retrieval: recall, MRR, latency
+python -m eval.agent_run --owner <username>  # answers: agent vs one-shot (calls DeepSeek)
 ```
 
 Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
