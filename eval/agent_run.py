@@ -54,7 +54,7 @@ def summary(name: str, results: list[dict], ok: list[bool]) -> None:
 
 
 async def main(limit: int | None, owner: int) -> None:
-    rows = [json.loads(l) for l in QA.read_text(encoding="utf-8").splitlines() if l.strip()][:limit]
+    rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()][:limit]
     retrieve("warm-up", owner=owner)  # first call loads the reranker; keep it out of the latencies
     agent = build_agent(InMemorySaver())
     shot, agt = [], []
@@ -63,20 +63,20 @@ async def main(limit: int | None, owner: int) -> None:
         agt.append(await run_agent(agent, row, i, owner))
         print(f"{i + 1:>2}/{len(rows)} oneshot={'ok ' if correct(shot[-1]['text'], row) else 'MISS'} "
               f"agent={'ok ' if correct(agt[-1]['text'], row) else 'MISS'} {agt[-1]['s']:5.1f}s tools={agt[-1]['tools']}  {row['q'][:60]}", flush=True)
-    ok_shot = [correct(r["text"], row) for r, row in zip(shot, rows)]
-    ok_agt = [correct(r["text"], row) for r, row in zip(agt, rows)]
+    ok_shot = [correct(r["text"], row) for r, row in zip(shot, rows, strict=True)]
+    ok_agt = [correct(r["text"], row) for r, row in zip(agt, rows, strict=True)]
     print()
     summary("one-shot", shot, ok_shot)
     summary("agent", agt, ok_agt)
     print("tools used:", dict(Counter(t for r in agt for t in r["tools"])))
     for label, a, b in (("agent right, one-shot wrong", ok_agt, ok_shot), ("one-shot right, agent wrong", ok_shot, ok_agt)):
-        diff = [i for i, (x, y) in enumerate(zip(a, b)) if x and not y]
+        diff = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x and not y]
         print(f"\n{label}: {len(diff)}" + "".join(f"\n  - {rows[i]['q']}" for i in diff))
-    both = [i for i, (x, y) in enumerate(zip(ok_agt, ok_shot)) if not x and not y]
+    both = [i for i, (x, y) in enumerate(zip(ok_agt, ok_shot, strict=True)) if not x and not y]
     print(f"\nboth wrong: {len(both)}" + "".join(f"\n  - {rows[i]['q']}  (want {rows[i]['answer_contains']})" for i in both))
     with open("eval/agent_run_answers.json", "w", encoding="utf-8") as f:  # for reading the actual answers behind the misses
         json.dump([{"q": r["q"], "want": r["answer_contains"], "oneshot": s["text"], "agent": a["text"], "tools": a["tools"]}
-                   for r, s, a in zip(rows, shot, agt)], f, indent=1, ensure_ascii=False)
+                   for r, s, a in zip(rows, shot, agt, strict=True)], f, indent=1, ensure_ascii=False)
 
 
 if __name__ == "__main__":

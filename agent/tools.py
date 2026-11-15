@@ -83,7 +83,7 @@ def read_neighbors(source: str, chunk_index: int, window: int = 1) -> str:
         return error
     rows = get_vector_store(current_owner()).get(where={"source": source}, include=["documents", "metadatas"])
     docs = sorted(
-        (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"])),
+        (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"], strict=True)),
         key=lambda d: d.metadata["chunk_index"],
     )
     indexes = [d.metadata["chunk_index"] for d in docs]

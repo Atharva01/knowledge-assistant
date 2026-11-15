@@ -63,7 +63,7 @@ def pct(sorted_ms: list[float], p: float) -> float:
 def main(owner: int) -> None:
     rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()]
     stored = get_vector_store(owner).get(include=["documents", "metadatas"])
-    corpus = {key(m): (norm(d), m["source"]) for d, m in zip(stored["documents"], stored["metadatas"])}
+    corpus = {key(m): (norm(d), m["source"]) for d, m in zip(stored["documents"], stored["metadatas"], strict=True)}
     if not corpus:
         sys.exit("this user's library is empty: upload the PDFs in the UI first")
 
@@ -86,7 +86,7 @@ def main(owner: int) -> None:
     for name, fn in CONFIGS.items():
         fn(rows[0]["q"], owner)  # warm-up: first call loads the embedding model
         ranks, lat = [], []
-        for r, rel in zip(rows, relevant):
+        for r, rel in zip(rows, relevant, strict=True):
             t = time.perf_counter()
             ranked = fn(r["q"], owner)
             lat.append((time.perf_counter() - t) * 1000)
@@ -96,7 +96,7 @@ def main(owner: int) -> None:
         mrr = sum(1 / x for x in ranks if x) / len(rows)
         print(f"{name:<10}" + "".join(f"{v:>7.2f}" for v in recall)
               + f"{mrr:>7.2f}{pct(lat, .5):>8.0f}{pct(lat, .95):>8.0f}")
-        misses[name] = [r["q"] for r, x in zip(rows, ranks) if not x or x > max(KS)]
+        misses[name] = [r["q"] for r, x in zip(rows, ranks, strict=True) if not x or x > max(KS)]
 
     for name, qs in misses.items():
         print(f"\n{name}: {len(qs)} miss(es) at k={max(KS)}" + "".join(f"\n  - {q}" for q in qs))
