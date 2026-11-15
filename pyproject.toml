@@ -28,6 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+rust = ["docling-rs==2.84.0"]  # PDF_ENGINE=docling-rs; pinned because the project calls itself experimental (spike/REPORT.md)
 # CHUNKER=rust: the Rust chunker in rust/chunker, built from source by `uv sync --extra rust-chunker` (needs a Rust toolchain)
 rust-chunker = ["rag-chunker"]
 

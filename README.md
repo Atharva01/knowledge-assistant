@@ -19,6 +19,8 @@ Sign-up on the login page is open: pick a username and password (the username is
 
 Uploads must be real PDFs (the file's first bytes are checked) of at most 50 MB; set `MAX_UPLOAD_MB` in `.env` to change that. Larger files get a 413, other files a 415.
 
+PDF extraction runs on Python Docling by default. `PDF_ENGINE=docling-rs` in `.env` switches to docling.rs (the PyPI package `docling-rs`), a Rust port of Docling: about 5x faster per page and an 11x faster cold start on the spike's 7 PDFs, with the same headings, tables and retrieval scores, but the same peak memory (see `spike/REPORT.md`, including what it did not test: scanned PDFs and Linux). To use it run `uv sync --extra rust` and `python -m app.fetch_rust_models` once (about 1.5 GB of models), then restart the server. An unknown value stops the server at start-up; remove the setting to go back. Documents already ingested are not redone; new uploads use whichever engine is set (the spike's output was near-identical, 179 vs 180 chunks, not byte-identical).
+
 Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
