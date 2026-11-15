@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
 from fastapi import HTTPException
-from sqlalchemy import CursorResult, select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,15 @@ def spend(db: Session, user: User, kind: str) -> None:
         midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
         wait = int((midnight - datetime.now(UTC)).total_seconds()) + 1
         raise HTTPException(429, f"Daily limit of {limit} reached. It resets at midnight UTC.", headers={"Retry-After": str(wait)})
+
+
+def refund(db: Session, user: User, kind: str) -> None:
+    """Give back one slot taken by spend(), for work that failed through our fault (not the client's). Never goes below zero."""
+    if user.role == "admin" or limits()[kind] <= 0:  # spend() counted nothing for these
+        return
+    column = Usage.__table__.c[kind]
+    db.execute(update(Usage).where(Usage.user_id == user.id, Usage.day == today(), column > 0).values({kind: column - 1}))
+    db.commit()
 
 
 def remaining(db: Session, user: User) -> dict[str, int | None]:
