@@ -86,6 +86,8 @@ python -m eval.agent_run --owner <username>  # answers: agent vs one-shot (calls
 
 Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
 
+CI runs the tests, lint and types, lockfile, frontend syntax, Terraform and script checks, and a config-only check of `docker-compose.yml`. It does not build the Docker image. That is an optional, manual check (Actions tab, "Docker image (manual)", or `gh workflow run docker-image.yml`); it builds the image without pushing it and checks that the app imports inside it.
+
 ## Decisions and limits
 
 Why the project is shaped this way (research assistant, no group ACL, SQLite + Chroma, single-server AWS) is in [docs/DECISIONS.md](docs/DECISIONS.md).

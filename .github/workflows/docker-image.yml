@@ -1,0 +1,23 @@
+name: Docker image (manual)
+
+# Optional: builds the app image on request and checks the app imports inside it. Never runs on push or pull request and is not part of
+# `CI passed`; Docker is not the centre of this project. Start it from the Actions tab, or: gh workflow run docker-image.yml
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the image and import the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build (nothing is pushed)
+        run: docker build --tag rag-one-shot:manual .
+      - name: The app imports inside the image
+        run: docker run --rm --entrypoint python rag-one-shot:manual -c "import backend.main; print('backend.main imports')"
+      - name: Image size
+        run: docker image ls rag-one-shot:manual --format '{{.Repository}}:{{.Tag}} {{.Size}}'
