@@ -1,6 +1,12 @@
-// Markdown for answers: bold, code, lists, headings, tables, paragraphs. Everything is HTML-escaped FIRST, so the output is safe to inject.
+// Markdown for answers: bold, italic, code, <sub>/<sup>, lists, headings, tables, paragraphs. Everything is HTML-escaped FIRST, so the output is safe to inject.
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const inline = (s) => s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+// Outside code spans: **bold**, *italic* (the closing * must follow a non-space, so "3 * 4 * 5" stays as written), and the two tags papers use for
+// symbols (L<sub>patch</sub>). The tags are turned back from their escaped form only as bare <sub>/<sup> around plain text: anything else stays inert text.
+const emphasis = (s) => s
+  .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+  .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\*)/g, "$1<em>$2</em>")
+  .replace(/&lt;(sub|sup)&gt;([^&<]*?)&lt;\/\1&gt;/g, "<$1>$2</$1>");
+const inline = (s) => s.split(/(`[^`]+`)/).map((p, i) => (i % 2 ? `<code>${p.slice(1, -1)}</code>` : emphasis(p))).join("");
 const isRow = (l) => l.trim().startsWith("|");
 const isSep = (l) => l.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
 const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());

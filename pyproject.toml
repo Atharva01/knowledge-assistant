@@ -29,6 +29,8 @@ dependencies = [
 
 [project.optional-dependencies]
 rust = ["docling-rs==2.84.0"]  # PDF_ENGINE=docling-rs; pinned because the project calls itself experimental (spike/REPORT.md)
+# CHUNKER=rust: the Rust chunker in rust/chunker, built from source by `uv sync --extra rust-chunker` (needs a Rust toolchain)
+rust-chunker = ["rag-chunker"]
 
 [dependency-groups]
 dev = [
@@ -41,6 +43,7 @@ dev = [
 # Linux (the Docker image) gets CPU-only torch: the default PyPI wheel drags in ~2 GB of CUDA libraries this app never uses.
 # Windows already gets the CPU build from PyPI.
 [tool.uv.sources]
+rag-chunker = { path = "rust/chunker" }
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 

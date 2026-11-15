@@ -79,7 +79,7 @@ body:not(.has-messages) #messages { padding: 0; }
 .message { line-height: 1.75; margin: 0 0 26px; overflow-wrap: anywhere; }
 .message.user { background: var(--user); border-radius: 13px; padding: 14px 18px; margin-left: auto; width: fit-content; max-width: 88%; white-space: pre-wrap; font-size: 13px; }
 .message-label { font-weight: 600; font-size: 11px; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.message-label span { font-size: 19px; color: var(--accent); }
+.mark { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
 .markdown h4 { font-size: 15px; font-weight: 600; line-height: 1.5; margin: 18px 0 8px; }
 .markdown p { margin: 0 0 12px; }
 .markdown ul { padding-left: 20px; margin: 0 0 12px; }
@@ -98,7 +98,6 @@ body:not(.has-messages) #messages { padding: 0; }
 /* ---------- activity timeline: what the agent did to answer ---------- */
 .activity { margin: 0 0 24px 2px; max-width: 680px; }
 .activity-heading { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; margin-bottom: 16px; }
-.activity-heading > span { color: var(--accent); font-size: 19px; }
 .event { --step: var(--c-search); position: relative; margin-left: 8px; padding: 0 0 12px 22px; border-left: 1px solid var(--line); }
 .event:last-child { border-color: transparent; }
 .event.cat-read { --step: var(--c-read); }

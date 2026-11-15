@@ -3732,6 +3732,11 @@ wheels = [
 ]
 
 [[package]]
+name = "rag-chunker"
+version = "0.1.0"
+source = { directory = "rust/chunker" }
+
+[[package]]
 name = "rag-one-shot"
 version = "0.1.0"
 source = { virtual = "." }
@@ -3764,6 +3769,9 @@ dependencies = [
 rust = [
     { name = "docling-rs" },
 ]
+rust-chunker = [
+    { name = "rag-chunker" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -3792,6 +3800,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pypdf", specifier = ">=7.0.1" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "rag-chunker", marker = "extra == 'rust-chunker'", directory = "rust/chunker" },
     { name = "ragrefine", extras = ["rerank"], specifier = ">=0.3.0" },
     { name = "sqlalchemy", specifier = ">=2.1.8" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=2.15.0" },
@@ -3799,7 +3808,7 @@ requires-dist = [
     { name = "torchvision", marker = "sys_platform != 'linux'", specifier = ">=0.29.2" },
     { name = "torchvision", marker = "sys_platform == 'linux'", specifier = ">=0.29.2", index = "https://download.pytorch.org/whl/cpu" },
 ]
-provides-extras = ["rust"]
+provides-extras = ["rust", "rust-chunker"]
 
 [package.metadata.requires-dev]
 dev = [

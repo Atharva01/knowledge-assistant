@@ -77,13 +77,15 @@ function callLabel(call) {
 const STEPS = [["Prefetch", "Searching your documents"], ["SummarizationMiddleware", "Condensing earlier conversation"], ["model", "Thinking"]];
 
 // ---------- drawing ----------
+// The label icon is an SVG, not the text character ✳: a character is drawn by whatever fallback font the system picks, so its size and baseline varied.
+const MARK = '<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>';
 function itemHTML(item) {
   switch (item.type) {
     case "user": return `<div class="message user">${esc(item.text)}</div>`;
-    case "bot": return `<div class="message assistant"><div class="message-label"><span>✳</span> Assistant</div><div class="markdown">${markdown(item.text)}</div></div>`;
+    case "bot": return `<div class="message assistant"><div class="message-label">${MARK} Assistant</div><div class="markdown">${markdown(item.text)}</div></div>`;
     case "error": return `<div class="notice error">${esc(item.text)}</div>`;
     case "note": return `<div class="notice">${esc(item.text)}</div>`;
-    case "activity": return `<div class="activity"><div class="activity-heading"><span>✳</span> Activity</div>${item.calls.map(callHTML).join("")}</div>`;
+    case "activity": return `<div class="activity"><div class="activity-heading">${MARK} Activity</div>${item.calls.map(callHTML).join("")}</div>`;
   }
   return "";
 }
