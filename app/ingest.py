@@ -59,11 +59,21 @@ def clean_markdown(md: str) -> str:
 def convert(path: Path, progress=None) -> str:
     """PDF -> cleaned markdown (the text that is both stored on disk and chunked).
     `progress(stage, done, total)` is told how far Docling is, page by page."""
-    from docling.datamodel.progress import ConversionProgressKind
-    from docling.document_converter import DocumentConverter  # lazy: importing it takes seconds, and tools only need markdown_path
+    # lazy imports: loading either engine takes seconds, and the agent's tools only need markdown_path
+    if settings.PDF_ENGINE == "docling-rs":
+        from docling_rs import DocumentConverter  # pyright: ignore[reportMissingImports]  # optional extra (uv sync --extra rust); same API as Docling, see spike/REPORT.md
 
-    def on_event(event) -> None:  # Docling logs and ignores errors raised here, so a bad UI callback cannot break an ingest
-        if progress and event.kind == ConversionProgressKind.PAGE_COMPLETED:
+        def page_done(event) -> bool:  # docling.rs has no ConversionProgressKind: its page events carry completed_pages
+            return getattr(event, "completed_pages", None) is not None
+    else:
+        from docling.datamodel.progress import ConversionProgressKind
+        from docling.document_converter import DocumentConverter
+
+        def page_done(event) -> bool:
+            return event.kind == ConversionProgressKind.PAGE_COMPLETED
+
+    def on_event(event) -> None:  # the engine logs and ignores errors raised here, so a bad UI callback cannot break an ingest
+        if progress and page_done(event):
             progress("reading", event.completed_pages, event.total_pages)
 
     result = DocumentConverter().convert(str(path), progress_callback=on_event if progress else None)
@@ -71,8 +81,23 @@ def convert(path: Path, progress=None) -> str:
 
 
 def chunk(md: str) -> list[Document]:
-    """Markdown -> sections by heading -> size-capped chunks."""
-    chunks = [c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
+    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged into the previous. CHUNKER picks the implementation; the output is the same."""
+    return _chunk_rust(md) if settings.CHUNKER == "rust" else _chunk_python(md)
+
+
+def _chunk_rust(md: str) -> list[Document]:
+    try:
+        from rag_chunker import chunk as rust_chunk  # pyright: ignore[reportMissingImports]  # optional extra: uv sync --extra rust-chunker
+    except ImportError as e:
+        raise RuntimeError("CHUNKER=rust needs the rust-chunker extra: uv sync --extra rust-chunker (builds rust/chunker, needs a Rust toolchain)") from e
+    return [
+        Document(page_content=text, metadata={k: h for k, h in zip(HEADER_KEYS, headings, strict=True) if h is not None})
+        for text, headings in rust_chunk(md, settings.CHUNK_SIZE, settings.CHUNK_OVERLAP, settings.MIN_CHUNK)
+    ]
+
+
+def _chunk_python(md: str) -> list[Document]:
+    chunks =[c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
     merged: list[Document] = []
     for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
         if (merged and len(c.page_content) < settings.MIN_CHUNK

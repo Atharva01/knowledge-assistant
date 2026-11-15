@@ -1,0 +1,19 @@
+[package]
+name = "rag_chunker"
+version = "0.1.0"
+edition = "2021"
+description = "Markdown chunker for the RAG ingest pipeline: a Rust port of the LangChain splitters app/ingest.py used"
+license = "MIT"
+
+[lib]
+name = "rag_chunker"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# abi3: one wheel for every Python >= 3.11. generate-import-lib: no Python install needed to link on Windows.
+pyo3 = { version = "0.30", features = ["abi3-py311", "generate-import-lib"] }
+unicode-general-category = "1"  # Python's str.isprintable() needs the Unicode category; Rust's std has no such lookup
+
+[profile.release]
+lto = true
+codegen-units = 1
