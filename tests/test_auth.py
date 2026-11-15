@@ -123,7 +123,8 @@ def test_signup_rejects_taken_name_and_weak_input(signup_page):
 
 def test_new_accounts_start_empty_and_never_inherit_conversations(signup_page, _tmp_db, tester):
     with _tmp_db() as db:
-        db.add_all([Thread(id="unowned", user_id=None, title="unowned"), Thread(id="testers", user_id=tester.id, title="testers")]); db.commit()
+        db.add_all([Thread(id="unowned", user_id=None, title="unowned"), Thread(id="testers", user_id=tester.id, title="testers")])
+        db.commit()
     first = signup(username="first").json()["access_token"]
     second = signup(username="second").json()["access_token"]
     assert client.get("/threads", headers=bearer(first)).json() == []  # not even the first account gets the unowned one

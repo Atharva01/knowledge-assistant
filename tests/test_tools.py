@@ -206,7 +206,9 @@ def test_outline_is_capped(store, monkeypatch):
 
 
 def test_web_fetch_refuses_local_and_bad_urls():
-    fetch = lambda u: tools.web_fetch.invoke({"url": u})
+    def fetch(u):
+        return tools.web_fetch.invoke({"url": u})
+
     assert "private or local" in fetch("http://127.0.0.1:8000/x")
     assert "private or local" in fetch("http://localhost/")
     assert "Only full http" in fetch("file:///etc/passwd")

@@ -86,7 +86,9 @@ def test_model_failure_ends_with_run_error(store, fake_rerank):
 
 
 def test_reasoning_events_are_dropped():
-    ev = lambda t: types.SimpleNamespace(type=types.SimpleNamespace(value=t))
+    def ev(t):
+        return types.SimpleNamespace(type=types.SimpleNamespace(value=t))
+
     assert is_reasoning(ev("REASONING_MESSAGE_CONTENT")) and is_reasoning(ev("REASONING_START"))
     assert not is_reasoning(ev("TEXT_MESSAGE_CONTENT")) and not is_reasoning(ev("TOOL_CALL_START"))
 

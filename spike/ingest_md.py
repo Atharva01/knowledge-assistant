@@ -15,10 +15,10 @@ ROOT = Path(__file__).resolve().parent.parent
 os.environ["DATA_DIR"] = str(ROOT / "spike" / "data")  # before any app import: settings reads it at import time
 sys.path.insert(0, str(ROOT))
 
-from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
+from alembic import command  # noqa: E402
 from app import ingest, settings  # noqa: E402
 from app.vectorstore import get_vector_store  # noqa: E402
 from backend.auth import create_user  # noqa: E402

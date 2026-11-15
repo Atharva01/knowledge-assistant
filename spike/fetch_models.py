@@ -1,4 +1,5 @@
 import time
+
 from docling_rs import download_models
 
 t = time.perf_counter()
