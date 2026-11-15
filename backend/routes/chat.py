@@ -54,7 +54,9 @@ async def chat(
     recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id, request_id_var.get())
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
     # server-side: tells the agent whose documents it may search (app/owner.py); the recorder writes the run's trace
-    run.config = {"configurable": {"user_id": user.id}, "callbacks": [recorder]}
+    # metadata: Phoenix shows it on every span, so a span, a runs row and a log line join on run_id / request_id (thread_id is the session)
+    run.config = {"configurable": {"user_id": user.id}, "callbacks": [recorder],
+                  "metadata": {"user_id": user.id, "run_id": recorder.run_id, "request_id": request_id_var.get()}}
 
     async def events():
         step, hidden, answers = "", set(), {}  # answers: message id -> text shown to the person, in order

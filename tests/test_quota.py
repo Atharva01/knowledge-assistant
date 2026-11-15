@@ -38,7 +38,7 @@ def test_a_rejected_upload_does_not_use_a_slot(monkeypatch):
 
 def test_ask_spends_the_same_daily_chat_count(monkeypatch):
     monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
-    monkeypatch.setattr(inference, "answer", lambda q, owner=None: inference.Answer("ok", []))
+    monkeypatch.setattr(inference, "answer", lambda q, owner=None, recorder=None: inference.Answer("ok", []))
     assert [client.post("/ask", json={"question": "q"}).status_code for _ in range(2)] == [200, 429]
 
 

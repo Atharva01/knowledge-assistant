@@ -157,10 +157,13 @@ class RunRecorder(AsyncCallbackHandler):
             for source, heading in data["sections"]:
                 self.seen.setdefault(_norm(source), set()).update([_norm(heading)] if heading else [])
         elif name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
-            self.context = (self.context + "\n" + str(data.get("text", "")))[-200_000:]
-            ms = int(data["duration_ms"])
-            self._save(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
-                                         started_at=datetime.now(UTC) - timedelta(milliseconds=ms)))
+            self.note_prefetch(int(data["duration_ms"]), list(data["chunk_ids"]), str(data.get("text", "")))
+
+    def note_prefetch(self, duration_ms: int, chunk_ids: list[str], text: str = "") -> None:
+        """The automatic search before the model call: one step with the ids of the passages it found (also used by /ask)."""
+        self.context = (self.context + "\n" + text)[-200_000:]
+        self._save(self._step("prefetch", "retrieve", duration_ms=duration_ms, detail={"chunk_ids": chunk_ids},
+                              started_at=datetime.now(UTC) - timedelta(milliseconds=duration_ms)))
 
     def finish(self, status: str, answer: str = "") -> None:
         """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled.

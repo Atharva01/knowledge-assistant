@@ -219,3 +219,46 @@ def test_a_finished_step_is_saved_before_the_run_ends(_tmp_db, tester):
     asyncio.run(rec.on_tool_end("two files", run_id="tool-1"))
     assert [(s.kind, s.name) for s in rows(_tmp_db, RunStep)] == [("tool", "list_documents")]
     assert rows(_tmp_db, Run)[0].status == "running"  # not finished, yet its progress is already readable
+
+
+def test_ask_leaves_a_run_too(monkeypatch, _tmp_db, tester):
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from app import inference
+
+    doc = Document(id="a:0", page_content="x", metadata={"source": "a.pdf", "headings": "Sec", "chunk_index": 0})
+    monkeypatch.setattr(inference, "retrieve", lambda q, owner=None: [doc])
+    monkeypatch.setattr(inference, "get_llm", lambda: FakeListChatModel(responses=["forty-two"]))
+    assert client.post("/ask", json={"question": "what is it?"}).json()["answer"] == "forty-two"
+    (run,) = rows(_tmp_db, Run)
+    assert (run.user_id, run.thread_id, run.status) == (tester.id, "ask", "ok")
+    steps = rows(_tmp_db, RunStep)
+    assert [(s.kind, s.status) for s in steps] == [("prefetch", "ok"), ("llm", "ok")]
+    assert steps[0].detail == {"chunk_ids": ["a:0"]}
+
+
+def test_a_failed_ask_is_recorded_as_an_error_run(monkeypatch, _tmp_db):
+    from app import inference
+
+    def boom(q, owner=None, recorder=None):
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(inference, "answer", boom)
+    assert client.post("/ask", json={"question": "hi"}).status_code == 502
+    (run,) = rows(_tmp_db, Run)
+    assert run.status == "error"
+
+
+def test_chat_spans_carry_the_ids_that_join_them_to_the_run(store, fake_rerank, _tmp_db, monkeypatch):
+    seen = []
+    original = trace.RunRecorder.on_chat_model_start
+
+    async def spy(self, serialized, messages, *, run_id, metadata=None, **kw):
+        seen.append(metadata)
+        return await original(self, serialized, messages, run_id=run_id, metadata=metadata, **kw)
+
+    monkeypatch.setattr(trace.RunRecorder, "on_chat_model_start", spy)
+    install(ScriptedModel(replies=[AIMessage(content="ok")]))
+    chat("q", thread="th-meta")
+    (run,) = rows(_tmp_db, Run)
+    assert seen[0]["run_id"] == run.id and seen[0]["user_id"] == run.user_id and seen[0]["thread_id"] == "th-meta"
