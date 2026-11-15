@@ -1,0 +1,92 @@
+"""What an agent run did, written to `runs` and `run_steps` (backend/models.py).
+
+`RunRecorder` is a LangChain callback handler attached to one run in backend/routes/chat.py. It sees every model call and
+tool call, buffers them in memory and writes once when the run ends. It keeps tool arguments (cut to 500 characters) and
+result sizes, never prompts, answers or tool results. A failure in here is logged by exception class and never reaches the user."""
+import logging
+import time
+import uuid
+from datetime import UTC, datetime
+
+from langchain_core.callbacks import AsyncCallbackHandler
+from sqlalchemy.orm import sessionmaker
+
+from backend.models import Run, RunStep
+
+log = logging.getLogger(__name__)
+ARGS_MAX = 500
+
+
+def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: str | None) -> "RunRecorder":
+    """Record that a run began (so a crash leaves a 'running' row, not nothing) and return the recorder for it."""
+    run_id = uuid.uuid4().hex
+    with factory() as db:
+        db.add(Run(id=run_id, user_id=user_id, thread_id=thread_id, client_run_id=client_run_id, status="running"))
+        db.commit()
+    return RunRecorder(factory, run_id)
+
+
+class RunRecorder(AsyncCallbackHandler):
+    def __init__(self, factory: sessionmaker, run_id: str):
+        self.factory, self.run_id = factory, run_id
+        self.open: dict = {}  # LangChain run id -> (step, perf_counter at start)
+        self.steps: list[dict] = []
+        self._seq = 0
+
+    def _begin(self, key, kind: str, name: str, **extra) -> None:
+        self._seq += 1
+        step = {"seq": self._seq, "kind": kind, "name": name, "status": "ok", "error": None, "started_at": datetime.now(UTC),
+                "duration_ms": 0, "input_tokens": None, "output_tokens": None, "args": None, "result_size": None, "detail": None}
+        self.open[key] = (step | extra, time.perf_counter())
+
+    def _end(self, key, status: str = "ok", error: BaseException | None = None, **extra) -> None:
+        if key not in self.open:
+            return
+        step, t0 = self.open.pop(key)
+        step.update(extra, status=status, error=type(error).__name__ if error else None, duration_ms=round((time.perf_counter() - t0) * 1000))
+        self.steps.append(step)
+
+    async def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kwargs):
+        metadata = metadata or {}
+        summarizing = str(metadata.get("langgraph_node", "")).startswith("SummarizationMiddleware")
+        self._begin(run_id, "summarize" if summarizing else "llm", metadata.get("ls_model_name") or "unknown")
+
+    async def on_llm_end(self, response, *, run_id, **kwargs):
+        generations = response.generations[0] if response.generations else []
+        usage = (getattr(generations[0].message, "usage_metadata", None) if generations else None) or {}
+        self._end(run_id, input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"))
+
+    async def on_llm_error(self, error, *, run_id, **kwargs):
+        self._end(run_id, "error", error)
+
+    async def on_tool_start(self, serialized, input_str, *, run_id, **kwargs):
+        self._begin(run_id, "tool", serialized.get("name") or "unknown", args=str(input_str)[:ARGS_MAX])
+
+    async def on_tool_end(self, output, *, run_id, **kwargs):
+        content = getattr(output, "content", output)
+        self._end(run_id, result_size=len(content if isinstance(content, str) else str(content)))
+
+    async def on_tool_error(self, error, *, run_id, **kwargs):
+        self._end(run_id, "error", error)
+
+    def finish(self, status: str) -> None:
+        """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled."""
+        for key in list(self.open):
+            self._end(key, "cancelled")
+        steps = sorted(self.steps, key=lambda s: s["seq"])
+        calls = [s for s in steps if s["kind"] in ("llm", "summarize")]
+        failed = next((s["error"] for s in steps if s["status"] == "error"), None)
+        try:
+            with self.factory() as db:
+                db.add_all(RunStep(run_id=self.run_id, **s) for s in steps)
+                run = db.get(Run, self.run_id)
+                if run is not None:
+                    run.status = status
+                    run.error = failed or ("RunError" if status == "error" else None)
+                    run.model = next((s["name"] for s in calls if s["kind"] == "llm"), None)
+                    run.input_tokens = sum(s["input_tokens"] or 0 for s in calls)
+                    run.output_tokens = sum(s["output_tokens"] or 0 for s in calls)
+                    run.finished_at = datetime.now(UTC)
+                db.commit()
+        except Exception as exc:  # the answer was already sent: losing its trace must not turn into an error  # noqa: BLE001
+            log.warning("could not save the trace of run %s (%s)", self.run_id, type(exc).__name__)

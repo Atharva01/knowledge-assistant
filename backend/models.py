@@ -77,7 +77,7 @@ class RunStep(Base):
     seq: Mapped[int]  # order the steps started in
     kind: Mapped[str]  # "prefetch" | "llm" | "tool" | "summarize"
     name: Mapped[str]  # tool name, or model name
-    status: Mapped[str]  # "ok" | "error"
+    status: Mapped[str]  # "ok" | "error" | "cancelled" (still open when the run ended, e.g. Stop)
     error: Mapped[str | None]  # exception class name only
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     duration_ms: Mapped[int]

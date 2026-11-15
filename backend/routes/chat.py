@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend import quota
+from backend import quota, trace
 from backend.auth import current_user
 from backend.db import get_session_factory
 from backend.models import Message, Thread, User
@@ -50,14 +50,21 @@ async def chat(
         quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept", ""))  # the encoder ignores it
+    recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id)
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
-    run.config = {"configurable": {"user_id": user.id}}  # server-side: tells the agent whose documents it may search (app/owner.py)
+    # server-side: tells the agent whose documents it may search (app/owner.py); the recorder writes the run's trace
+    run.config = {"configurable": {"user_id": user.id}, "callbacks": [recorder]}
 
     async def events():
         step, hidden, answers = "", set(), {}  # answers: message id -> text shown to the person, in order
+        status = "cancelled"  # stays so when the person presses Stop: the generator is closed before the run ends
         try:
             async for event in run.run(input_data):
                 kind = event.type.value
+                if kind == "RUN_ERROR":
+                    status = "error"
+                elif kind == "RUN_FINISHED" and status != "error":
+                    status = "ok"
                 if kind == "STEP_STARTED":
                     step = event.step_name
                 if kind.startswith("TEXT_MESSAGE"):
@@ -74,11 +81,15 @@ async def chat(
                 elif is_reasoning(event):
                     continue
                 yield encoder.encode(event)
+        except Exception:
+            status = "error"
+            raise
         finally:  # also runs when the person presses Stop: keep whatever was already written
+            recorder.finish(status)
             with factory() as db:
                 for text in answers.values():
                     if text.strip():
-                        db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text))
+                        db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text, run_id=recorder.run_id))
                 db.commit()
 
     return StreamingResponse(events(), media_type=encoder.get_content_type())

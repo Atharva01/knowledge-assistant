@@ -1,0 +1,122 @@
+import asyncio
+import json
+
+import pytest
+from ag_ui_langgraph import LangGraphAgent
+from conftest import ScriptedModel
+from fastapi.testclient import TestClient
+from langchain_core.documents import Document
+from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
+
+from agent.graph import build_agent
+from backend import trace
+from backend.main import app
+from backend.models import Message, Run, RunStep
+
+client = TestClient(app)
+
+
+def usage(i, o):
+    return {"input_tokens": i, "output_tokens": o, "total_tokens": i + o}
+
+
+def chat(text, thread="t1", run="r1"):
+    body = {"threadId": thread, "runId": run, "state": {}, "tools": [], "context": [], "forwardedProps": {},
+            "messages": [{"id": "m-" + run, "role": "user", "content": text}]}
+    r = client.post("/chat", json=body, headers={"accept": "text/event-stream"})
+    assert r.status_code == 200
+    return [json.loads(line[5:]) for line in r.text.splitlines() if line.startswith("data:")]
+
+
+def install(model):
+    app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(InMemorySaver(), model=model), emit_raw_events=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_agent_left_behind():
+    yield
+    if hasattr(app.state, "chat_agent"):
+        del app.state.chat_agent
+
+
+def rows(factory, model):
+    with factory() as db:
+        return list(db.scalars(select(model).order_by(model.id if model is RunStep else model.started_at)))
+
+
+def test_a_run_with_a_tool_call_is_recorded_step_by_step(user_store, fake_rerank, _tmp_db, tester):
+    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+        "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
+    call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}], usage_metadata=usage(100, 10))
+    install(ScriptedModel(replies=[call, AIMessage(content="the answer", usage_metadata=usage(150, 20))]))
+    chat("what do you have?", thread="th", run="client-run-1")
+
+    (run,) = rows(_tmp_db, Run)
+    assert (run.user_id, run.thread_id, run.client_run_id, run.status, run.error) == (tester.id, "th", "client-run-1", "ok", None)
+    assert (run.input_tokens, run.output_tokens, run.finished_at is not None) == (250, 30, True)
+    steps = rows(_tmp_db, RunStep)
+    assert [(s.seq, s.kind) for s in steps] == [(1, "llm"), (2, "tool"), (3, "llm")]
+    assert steps[1].name == "list_documents" and steps[1].status == "ok" and steps[1].result_size > 0
+    assert steps[1].args == "{}"
+    assert [s.input_tokens for s in steps] == [100, None, 150]
+
+
+def test_the_saved_answer_points_at_its_run(store, fake_rerank, _tmp_db):
+    install(ScriptedModel(replies=[AIMessage(content="an answer")]))
+    chat("a question")
+    (run,) = rows(_tmp_db, Run)
+    with _tmp_db() as db:
+        answer = db.scalars(select(Message).where(Message.role == "assistant")).one()
+        question = db.scalars(select(Message).where(Message.role == "user")).one()
+    assert answer.run_id == run.id and question.run_id is None
+
+
+def test_a_failing_model_is_recorded_as_an_error_with_the_class_only(store, fake_rerank, _tmp_db):
+    class Boom(ScriptedModel):
+        def _stream(self, *a, **k):
+            raise RuntimeError("secret detail from the provider")
+
+    install(Boom(replies=[]))
+    assert chat("hi")[-1]["type"] == "RUN_ERROR"
+    (run,) = rows(_tmp_db, Run)
+    assert (run.status, run.error) == ("error", "RuntimeError")
+    assert "secret detail" not in json.dumps([run.error] + [s.error for s in rows(_tmp_db, RunStep)])
+    (step,) = rows(_tmp_db, RunStep)
+    assert (step.kind, step.status, step.error) == ("llm", "error", "RuntimeError")
+
+
+def test_no_prompt_answer_or_tool_result_text_is_stored(user_store, fake_rerank, _tmp_db):
+    user_store.add_documents([Document(id="a:0", page_content="PASSAGE-TEXT-MARKER", metadata={
+        "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
+    call = AIMessage(content="", tool_calls=[{"name": "read_section", "args": {"source": "a.pdf", "heading": "Sec"}, "id": "c1"}])
+    install(ScriptedModel(replies=[call, AIMessage(content="ANSWER-TEXT-MARKER")]))
+    chat("QUESTION-TEXT-MARKER")
+    dump = json.dumps([[getattr(s, c.name) for c in RunStep.__table__.columns] for s in rows(_tmp_db, RunStep)], default=str)
+    dump += json.dumps([[getattr(r, c.name) for c in Run.__table__.columns] for r in rows(_tmp_db, Run)], default=str)
+    assert "PASSAGE-TEXT-MARKER" not in dump and "ANSWER-TEXT-MARKER" not in dump and "QUESTION-TEXT-MARKER" not in dump
+
+
+def test_long_tool_arguments_are_cut(_tmp_db, tester):
+    rec = trace.start(_tmp_db, tester.id, "th", None)
+    asyncio.run(rec.on_tool_start({"name": "grep_document"}, "x" * 2000, run_id="k"))
+    asyncio.run(rec.on_tool_end("ok", run_id="k"))
+    rec.finish("ok")
+    (step,) = rows(_tmp_db, RunStep)
+    assert len(step.args) == trace.ARGS_MAX and step.result_size == 2
+
+
+def test_a_step_still_open_when_the_run_ends_is_marked_cancelled(_tmp_db, tester):
+    rec = trace.start(_tmp_db, tester.id, "th", None)
+    asyncio.run(rec.on_tool_start({"name": "search_documents"}, "{}", run_id="k"))
+    rec.finish("cancelled")  # the person pressed Stop in the middle of a tool call
+    (run,) = rows(_tmp_db, Run)
+    (step,) = rows(_tmp_db, RunStep)
+    assert (run.status, run.error, step.status) == ("cancelled", None, "cancelled")
+
+
+def test_a_trace_that_cannot_be_saved_does_not_raise(_tmp_db, tester, monkeypatch):
+    rec = trace.start(_tmp_db, tester.id, "th", None)
+    monkeypatch.setattr(rec, "factory", lambda: (_ for _ in ()).throw(OSError("disk full")))
+    rec.finish("ok")  # logged, not raised: the answer has already been sent
