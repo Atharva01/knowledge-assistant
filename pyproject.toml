@@ -27,6 +27,9 @@ dependencies = [
     "torchvision>=0.29.2",
 ]
 
+[project.optional-dependencies]
+rust = ["docling-rs==2.84.0"]  # PDF_ENGINE=docling-rs; pinned because the project calls itself experimental (spike/REPORT.md)
+
 [dependency-groups]
 dev = [
     "pyright>=1.1.414",
