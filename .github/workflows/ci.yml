@@ -27,7 +27,6 @@ jobs:
         run: |
           case "$HEAD" in
             integration/*|hotfix/*) ;;
-            ci/branch-flow) ;; # bootstrap: this PR installs the guard, so it passes once; delete this line after it merges
             *) echo "::error::'$HEAD' cannot open a pull request into main. Target its parent branch (see the PR template), or use integration/* or hotfix/*."; exit 1 ;;
           esac
 
@@ -62,11 +61,9 @@ jobs:
           uv run alembic check
 
   quality:
-    name: Lint and types (advisory)
+    name: Lint and types
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Findings are not zero yet, so this reports without blocking; make it blocking (and add it to ci-ok) once they are.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
@@ -152,7 +149,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [branch-guard, test, lockfile, frontend, terraform, shell]
+    needs: [branch-guard, test, quality, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded

@@ -166,8 +166,16 @@ def upload_document(
                     raise HTTPException(413, f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB")
                 f.write(block)
         job = Job(user_id=user.id, source=name, factory=factory)
-        job.save(force=True)  # inside the try: a database error here must not leak the temp dir either
-        _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
+        try:
+            job.save(force=True)  # inside the try: a database error here must not leak the temp dir either
+            _worker.submit(run_job, job, tmp, path, ingest.fingerprint(path), factory)
+        except Exception:  # our fault, not the client's (a 413 above still counts): give the slot back
+            try:
+                with factory() as db:
+                    quota.refund(db, user, "uploads")
+            except Exception:
+                log.warning("could not refund the upload slot of %s", name, exc_info=True)  # the original error is what matters
+            raise
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

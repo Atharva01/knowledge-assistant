@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+import pytest
 from conftest import settle
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from app import inference, ingest, settings
 from backend import quota
 from backend.main import app
 from backend.models import Usage, User
+from backend.routes import documents
 
 client = TestClient(app)
 
@@ -83,6 +85,36 @@ def test_me_reports_what_is_left(monkeypatch):
     monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 5)
     monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 3)
     assert client.get("/auth/me").json()["quota"] == {"chats": 5, "uploads": 3}
+
+
+def test_a_failed_first_save_gives_the_upload_slot_back(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 1)
+    monkeypatch.setattr(ingest, "ingest", lambda p, owner=None, progress=None: 1)
+
+    def broken_save(self, force=False):
+        raise RuntimeError("database is locked")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(documents.Job, "save", broken_save)
+        with pytest.raises(RuntimeError):
+            client.post("/documents", files=fake_pdf())
+    assert client.get("/auth/me").json()["quota"]["uploads"] == 1  # nothing was queued, so nothing was spent
+    assert client.post("/documents", files=fake_pdf()).status_code == 202  # and the one slot still works
+    settle(client)
+
+
+def test_a_too_large_upload_still_uses_its_slot(monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 1)
+    monkeypatch.setattr(settings, "MAX_UPLOAD_BYTES", 10)
+    assert client.post("/documents", files={"file": ("a.pdf", b"%PDF-" + b"x" * 100, "application/pdf")}).status_code == 413
+    assert client.get("/auth/me").json()["quota"]["uploads"] == 0  # the bytes were already read, so it counts
+
+
+def test_an_admin_is_reported_as_unlimited(_tmp_db, monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 5)
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 3)
+    with _tmp_db() as db:
+        assert quota.remaining(db, User(id=1, username="boss", role="admin")) == {"chats": None, "uploads": None}
 
 
 def test_a_limit_of_zero_means_unlimited(_tmp_db, tester, monkeypatch):
