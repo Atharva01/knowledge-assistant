@@ -3,24 +3,26 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from ag_ui_langgraph import LangGraphAgent
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-
-from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
 
 from agent.graph import build_agent, open_checkpointer
+from alembic import command
 from app import settings
 from app.retrieve import warm_up
 from backend.auth import secret
-from backend.routes import ask, auth, chat, documents, threads
+from backend.db import SessionLocal
+from backend.routes import admin, ask, auth, chat, documents, threads
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     secret()  # fail at startup, not at the first login, when JWT_SECRET is missing
     command.upgrade(Config(str(settings.ROOT / "alembic.ini")), "head")  # create/upgrade app.db; a no-op when it is current
+    documents.mark_interrupted(SessionLocal)  # uploads that were running when the last process stopped
     warm_up()  # pay the ~15 s model load at startup, not on the first user request
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
         app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False)
@@ -28,7 +30,50 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="RAG backend", lifespan=lifespan)
+
+
+class CapUploadSize:
+    """Refuse an oversized POST /documents with 413 before Starlette spools it to disk: from Content-Length, or for a chunked
+    request (no header) by counting the body bytes as they arrive. Plain ASGI, because the body must be seen while it streams in."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != "/documents":
+            return await self.app(scope, receive, send)
+        limit = settings.MAX_UPLOAD_BYTES + (1 << 20)  # + 1 MB: multipart framing around the file
+        refusal = JSONResponse({"detail": f"file is larger than {settings.MAX_UPLOAD_BYTES // (1 << 20)} MB"}, status_code=413)
+        if int(Headers(scope=scope).get("content-length") or 0) > limit:
+            return await refusal(scope, receive, send)
+        seen, refused = 0, False
+
+        async def counted_receive():
+            nonlocal seen, refused
+            message = await receive()
+            if message["type"] == "http.request" and not refused:
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    await refusal(scope, receive, send)
+                    refused = True
+            return {"type": "http.disconnect"} if refused else message  # the app sees a dropped client and stops reading
+
+        async def guarded_send(message):
+            if not refused:  # whatever the aborted app tries to answer is dropped
+                await send(message)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
+        except Exception:
+            if not refused:
+                raise
+
+
+app.add_middleware(CapUploadSize)
+
+
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(documents.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
