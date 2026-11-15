@@ -63,7 +63,7 @@ def convert(path: Path, progress=None) -> str:
     from docling.document_converter import DocumentConverter  # lazy: importing it takes seconds, and tools only need markdown_path
 
     def on_event(event) -> None:  # Docling logs and ignores errors raised here, so a bad UI callback cannot break an ingest
-        if event.kind == ConversionProgressKind.PAGE_COMPLETED:
+        if progress and event.kind == ConversionProgressKind.PAGE_COMPLETED:
             progress("reading", event.completed_pages, event.total_pages)
 
     result = DocumentConverter().convert(str(path), progress_callback=on_event if progress else None)

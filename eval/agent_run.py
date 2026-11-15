@@ -26,8 +26,8 @@ def correct(text: str, row: dict) -> bool:
 
 
 def usage(messages) -> tuple[int, int]:
-    ai = [m for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
-    return sum(m.usage_metadata["input_tokens"] for m in ai), sum(m.usage_metadata["output_tokens"] for m in ai)
+    ai = [m.usage_metadata for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
+    return sum(u["input_tokens"] for u in ai), sum(u["output_tokens"] for u in ai)
 
 
 async def run_agent(agent, row: dict, i: int, owner: int) -> dict:
