@@ -9,9 +9,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from langchain_core.callbacks import AsyncCallbackHandler
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 
-from backend.models import Run, RunStep
+from backend.models import Message, Run, RunStep
 
 log = logging.getLogger(__name__)
 ARGS_MAX = 500
@@ -24,6 +25,20 @@ def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: st
         db.add(Run(id=run_id, user_id=user_id, thread_id=thread_id, client_run_id=client_run_id, status="running"))
         db.commit()
     return RunRecorder(factory, run_id)
+
+
+def tidy(factory: sessionmaker, keep_days: int) -> None:
+    """At startup: a run still 'running' belongs to a process that no longer exists (needs a single uvicorn process, like
+    uploads), and runs older than `keep_days` are deleted with their steps (0 = keep everything). Saved answers stay; they just lose the link."""
+    now = datetime.now(UTC)
+    with factory() as db:
+        db.execute(update(Run).where(Run.status == "running").values(status="error", error="Interrupted", finished_at=now))
+        if keep_days > 0:
+            old = select(Run.id).where(Run.started_at < now - timedelta(days=keep_days))
+            db.execute(update(Message).where(Message.run_id.in_(old)).values(run_id=None))
+            db.execute(delete(RunStep).where(RunStep.run_id.in_(old)))
+            db.execute(delete(Run).where(Run.id.in_(old)))
+        db.commit()
 
 
 class RunRecorder(AsyncCallbackHandler):

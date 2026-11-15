@@ -46,7 +46,11 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 |---|---|---|
 | `chroma_db/` | Chroma | chunks and embeddings: one collection per user (`docs_u<id>`), so a search can only ever see its owner's documents. `docs` is the legacy shared collection |
 | `agent_state.db` | LangGraph | conversation messages per thread |
-| `app.db` | SQLAlchemy + Alembic | `users`, `threads` and `documents` (each owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) tables |
+| `app.db` | SQLAlchemy + Alembic | `users`, `threads` and `documents` (each owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization), `runs` and `run_steps` (a trace of every agent run, see below) tables |
+
+### Agent run traces
+
+Every `POST /chat` writes one `runs` row (user, thread, status, model, token totals) and one `run_steps` row per thing the agent did, in order: the automatic prefetch search (with the ids of the passages it found), each model call (tokens, duration), each tool call (name, arguments cut to 500 characters, size of the result) and summarizations. Saved answers carry the `run_id` of the run that wrote them (`messages.run_id`). It never stores prompts, answers or tool results, and an error is kept as its class name only. A run still open at start-up is marked `error` (`Interrupted`), and runs older than `RUN_RETENTION_DAYS` (default 30, `0` keeps them all) are deleted then, with their steps.
 
 `app.db` is created and migrated at server start. After changing `backend/models.py`:
 `alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).

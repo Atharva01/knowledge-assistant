@@ -58,7 +58,9 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # l
 QUOTA_CHATS_PER_DAY = int(os.environ.get("QUOTA_CHATS_PER_DAY") or 200)  # questions one user may ask per UTC day, then 429; 0 = unlimited
 QUOTA_UPLOADS_PER_DAY = int(os.environ.get("QUOTA_UPLOADS_PER_DAY") or 30)  # PDFs one user may upload per UTC day, then 429; 0 = unlimited
 
-MAX_PENDING = int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
+RUN_RETENTION_DAYS = int(os.environ.get("RUN_RETENTION_DAYS") or 30)  # agent run traces older than this are deleted at start-up; 0 = keep them all
+
+MAX_PENDING =int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
 
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300

@@ -118,6 +118,26 @@ def test_a_step_still_open_when_the_run_ends_is_marked_cancelled(_tmp_db, tester
     assert (run.status, run.error, step.status) == ("cancelled", None, "cancelled")
 
 
+def test_startup_fails_runs_left_running_and_deletes_old_ones(_tmp_db, tester):
+    from datetime import UTC, datetime, timedelta
+
+    old = datetime.now(UTC) - timedelta(days=40)
+    with _tmp_db() as db:
+        db.add(Run(id="old", user_id=tester.id, thread_id="th", status="ok", started_at=old))
+        db.add(RunStep(run_id="old", seq=1, kind="llm", name="m", status="ok", started_at=old, duration_ms=1))
+        db.add(Message(thread_id="th", role="assistant", content="kept", run_id="old"))
+        db.commit()
+    live = trace.start(_tmp_db, tester.id, "th", None)  # begun, never finished: the process died
+    trace.tidy(_tmp_db, keep_days=0)  # 0 keeps everything
+    assert {r.id for r in rows(_tmp_db, Run)} == {"old", live.run_id}
+    trace.tidy(_tmp_db, keep_days=30)
+    (run,) = rows(_tmp_db, Run)
+    assert (run.id, run.status, run.error) == (live.run_id, "error", "Interrupted")
+    assert rows(_tmp_db, RunStep) == []
+    with _tmp_db() as db:
+        assert db.scalars(select(Message)).one().run_id is None  # the saved answer stays, without the link
+
+
 def test_a_trace_that_cannot_be_saved_does_not_raise(_tmp_db, tester, monkeypatch):
     rec = trace.start(_tmp_db, tester.id, "th", None)
     monkeypatch.setattr(rec, "factory", lambda: (_ for _ in ()).throw(OSError("disk full")))
