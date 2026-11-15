@@ -61,6 +61,18 @@ python -m backend.claim_documents <username>
 
 `search_documents`, `read_neighbors`, `get_outline`, `list_documents`, `read_section`, `grep_document`.
 
+## Rust chunker (optional)
+
+[`rust/chunker`](rust/chunker) is a PyO3 crate that does the markdown chunking (split by heading, split by size, merge tiny chunks) instead of the LangChain splitters. It is a port, not a redesign: `tests/test_chunker_rust.py` checks that it returns the same text and headings, in the same order, as the Python path on seeded random markdown and on every converted document in `docs/processed`.
+
+```
+uv sync --extra rust-chunker    # builds the crate; needs a Rust toolchain (cargo)
+CHUNKER=rust                    # in .env; the default is python
+cargo test --manifest-path rust/chunker/Cargo.toml
+```
+
+Measured on this repo's eight converted documents (best of 7, in-process, including building the `Document` objects): about 5x faster than Python, e.g. 0.8 ms against 3.7 ms for a 76k-character paper. Chunking is a few milliseconds of an ingest that takes tens of seconds (PDF conversion and embedding dominate), so this does not change upload time you can notice. Characters are counted as code points like Python's `len()`; Unicode categories come from the `unicode-general-category` crate, so a character newly assigned in a Unicode release newer than Python's could differ.
+
 ## Tests and evals
 
 ```

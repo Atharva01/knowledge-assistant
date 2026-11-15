@@ -13,6 +13,9 @@ CHUNK_SIZE = 1500  # characters
 CHUNK_OVERLAP = 150
 MIN_CHUNK = 350  # characters; smaller chunks are merged into the previous one (orphans like 'Measured latency.')
 BATCH_SIZE = 32
+CHUNKER = (os.environ.get("CHUNKER") or "python").strip().lower()  # "rust": the rust/chunker crate, same chunks (see tests/test_chunker_rust.py)
+if CHUNKER not in {"python", "rust"}:  # a typo must stop the server, not quietly pick a chunker
+    raise ValueError(f"CHUNKER must be 'python' or 'rust', not {CHUNKER!r}")
 
 # retrieval (measured in RETRIEVAL_EXPERIMENTS.md, Experiments 2 and 4)
 RERANK_MODEL = "cross-encoder/ms-marco-TinyBERT-L2-v2"  # CPU profile; MiniLM-L6-v2 costs ~9x the latency for ~0.04 MRR
