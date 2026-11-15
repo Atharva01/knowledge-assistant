@@ -100,7 +100,8 @@ def failures(db: Session, key: str, minutes: float) -> int:
 
 def add_failure(db: Session, *keys: str) -> None:
     db.add_all(LoginAttempt(key=k) for k in keys)
-    db.execute(delete(LoginAttempt).where(LoginAttempt.failed_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge old rows as we go
+    # purge old rows as we go
+    db.execute(delete(LoginAttempt).where(LoginAttempt.failed_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))
     db.commit()
 
 
@@ -160,7 +161,8 @@ def issue_refresh(db: Session, user: User, family: str | None = None) -> str:
     raw = secrets.token_urlsafe(48)
     db.add(RefreshToken(user_id=user.id, token_hash=_hash(raw), family_id=family or uuid.uuid4().hex,
                         expires_at=datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_DAYS)))
-    db.execute(delete(RefreshToken).where(RefreshToken.expires_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))  # purge long-dead rows
+    # purge long-dead rows
+    db.execute(delete(RefreshToken).where(RefreshToken.expires_at < datetime.now(UTC) - timedelta(days=1)).execution_options(synchronize_session=False))
     db.commit()
     return raw
 

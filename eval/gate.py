@@ -30,7 +30,8 @@ def check(report: dict, thresholds: dict) -> list[str]:
 
 def record(report: dict, report_path: str) -> dict:
     """Use this report's pessimistic edges (the value check() compares) as the new limits, with today's date and the report's name."""
-    limits = {m: report["metrics"][m]["min" if higher else "max"] for m, higher in HIGHER_IS_BETTER.items() if report["metrics"].get(m, {}).get("mean") is not None}
+    limits = {m: report["metrics"][m]["min" if higher else "max"]
+              for m, higher in HIGHER_IS_BETTER.items() if report["metrics"].get(m, {}).get("mean") is not None}
     return {"recorded": date.today().isoformat(), "report": report_path, "limits": limits}
 
 

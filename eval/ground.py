@@ -28,7 +28,8 @@ def main(owner: int, limit: int | None, repeats: int, out: str) -> None:
     rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()][:limit]
     runs = [run_once(rows, owner, llm_judge) for _ in range(repeats)]
     metrics = {m: band([r[m] for r in runs]) for m in METRICS}
-    report = {"questions": len(rows), "repeats": repeats, "judge": "same model as the answers (self-preference bias possible)", "metrics": metrics, "runs": runs}
+    report = {"questions": len(rows), "repeats": repeats, "judge": "same model as the answers (self-preference bias possible)",
+              "metrics": metrics, "runs": runs}
     Path(out).write_text(json.dumps(report, indent=1), encoding="utf-8")
     for m, b in metrics.items():
         print(f"{m:<28} mean {b['mean']:.3f}  range {b['min']:.3f}-{b['max']:.3f}" if b["mean"] is not None else f"{m:<28} n/a")

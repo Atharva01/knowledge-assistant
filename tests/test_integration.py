@@ -37,7 +37,8 @@ def test_answer_end_to_end(real_store):
     from app.inference import answer
 
     real_store.add_documents([
-        Document(id="x:0", page_content="Total amount paid: 2997 INR by card.", metadata={"doc_hash": "x", "chunk_index": 0, "source": "r.pdf", "headings": "Receipt"}),
+        Document(id="x:0", page_content="Total amount paid: 2997 INR by card.",
+                 metadata={"doc_hash": "x", "chunk_index": 0, "source": "r.pdf", "headings": "Receipt"}),
         Document(id="x:1", page_content="Cats sleep for most of the day.", metadata={"doc_hash": "x", "chunk_index": 1, "source": "c.pdf", "headings": "Cats"}),
     ])
     result = answer("What is the amount paid?")  # real embeddings, reranker and DeepSeek

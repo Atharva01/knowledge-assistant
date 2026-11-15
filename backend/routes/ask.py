@@ -14,7 +14,9 @@ router = APIRouter(tags=["ask"])
 @router.post("/ask", response_model=AskResponse)
 def ask(
     req: AskRequest, factory: sessionmaker = Depends(get_session_factory), user: User = Depends(current_user),
-) -> AskResponse:  # logged-in users only (every call spends LLM credits), over their own documents. Plain `def`: FastAPI runs it in a thread, so the blocking LLM call does not stall the server
+) -> AskResponse:
+    # logged-in users only (every call spends LLM credits), over their own documents.
+    # Plain `def`: FastAPI runs it in a thread, so the blocking LLM call does not stall the server
     with factory() as db:
         quota.spend(db, user, "chats")  # same daily count as /chat, or this route would sidestep the limit
     try:

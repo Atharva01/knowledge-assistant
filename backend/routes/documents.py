@@ -77,7 +77,8 @@ class Job:
         except Exception:
             if force:  # start and end must be recorded
                 raise
-            log.warning("could not save progress of job %s", self.id, exc_info=True)  # a progress bar is not worth aborting the ingest (e.g. sqlite "database is locked")
+            # a progress bar is not worth aborting the ingest (e.g. sqlite "database is locked")
+            log.warning("could not save progress of job %s", self.id, exc_info=True)
 
 
 def finish(job: Job, error: str | None = None) -> None:
@@ -92,7 +93,8 @@ def finish(job: Job, error: str | None = None) -> None:
 
 
 def mark_interrupted(factory: sessionmaker) -> None:
-    """At startup: a job still queued or running belongs to a process that no longer exists. Requires a single uvicorn process: with several, one starting would fail the others' live jobs."""
+    """At startup: a job still queued or running belongs to a process that no longer exists.
+    Requires a single uvicorn process: with several, one starting would fail the others' live jobs."""
     with factory() as db:
         db.execute(update(UploadJob).where(UploadJob.state.in_(("queued", "running")))
                    .values(state="failed", error="Interrupted by a restart. Upload it again.", finished_at=datetime.now(UTC)))
@@ -150,7 +152,8 @@ def upload_document(
     if head != b"%PDF-":  # the extension alone proves nothing
         raise HTTPException(415, "this file is not a PDF")
     with factory() as db:
-        quota.spend(db, user, "uploads")  # after the cheap checks, so a rejected file keeps its slot; a 413 mid-stream still counts (the bytes were already read)
+        # after the cheap checks, so a rejected file keeps its slot; a 413 mid-stream still counts (the bytes were already read)
+        quota.spend(db, user, "uploads")
     tmp = tempfile.mkdtemp()  # the job deletes it when it ends
     path = Path(tmp) / name
     try:

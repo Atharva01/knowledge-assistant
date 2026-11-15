@@ -121,7 +121,8 @@ def main() -> None:
             docs.append(rec)
             if n == 0 and not rec["error"]:
                 (md_dir / f"{pdf.stem}.md").write_text(md, encoding="utf-8")
-            print(f"[{args.engine}] pass {n} {pdf.name[:40]:<40} {rec['pages']}p {rec['wall_s']:.1f}s peak {rec['peak_rss_mb']:.0f}MB {rec['status']}", flush=True)
+            print(f"[{args.engine}] pass {n} {pdf.name[:40]:<40} {rec['pages']}p {rec['wall_s']:.1f}s "
+                  f"peak {rec['peak_rss_mb']:.0f}MB {rec['status']}", flush=True)
     sampler.stop()
 
     out = {

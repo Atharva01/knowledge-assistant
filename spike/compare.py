@@ -85,7 +85,8 @@ def main() -> None:
         sys.exit("no markdown from both engines: run spike/run_bench.py first")
     gold = [json.loads(line) for line in (ROOT / "eval/qa.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    print("| document | headings py / rs | heading recall | precision | level agree | tables py / rs | table F1 | text F1 | length rs/py | references py / rs |")
+    print("| document | headings py / rs | heading recall | precision | level agree | tables py / rs "
+          "| table F1 | text F1 | length rs/py | references py / rs |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     sums = Counter()
     for stem in stems:

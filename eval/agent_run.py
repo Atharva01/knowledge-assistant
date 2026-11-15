@@ -49,7 +49,8 @@ def summary(name: str, results: list[dict], ok: list[bool]) -> None:
     line = f"{name:<9} correct {sum(ok):>2}/{len(ok)}  p50 {pct(lat, .5):5.1f}s  p95 {pct(lat, .95):5.1f}s"
     if "tools" in results[0]:
         n = [len(r["tools"]) for r in results]
-        line += f"  tool calls/q {sum(n) / len(n):.1f}  tokens in/out per q {sum(r['tin'] for r in results) // len(n)}/{sum(r['tout'] for r in results) // len(n)}"
+        line += (f"  tool calls/q {sum(n) / len(n):.1f}  tokens in/out per q "
+                 f"{sum(r['tin'] for r in results) // len(n)}/{sum(r['tout'] for r in results) // len(n)}")
     print(line)
 
 
