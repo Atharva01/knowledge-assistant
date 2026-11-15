@@ -30,8 +30,20 @@ Per document, the speedup runs from 2.3x (one-page receipt) to 8.7x (23-page exa
 Both engines miss the same 9 questions.
 
 **In the running app** (a real upload through the server with `PDF_ENGINE=docling-rs`): `Patch-CLIP.pdf` took 25.2 s against 103.5 s
-earlier with Python Docling. One run each, not a controlled benchmark, and both include chunking and embedding. A scanned, image-only page
-(no text layer) was read as 1,693 characters against 1,723 on the original, with small OCR slips (`CI/CD` as `Cl/CD`).
+earlier with Python Docling. One run each, not a controlled benchmark, and both include chunking and embedding.
+
+**Scanned (image-only) PDFs.** docling.rs does OCR with no extra setup. One page from each of 7 documents (five papers, the exam guide, a
+receipt) was rendered to pixels, so it had no text layer, then converted and scored by word F1 against the original page's text:
+
+| | Result |
+|---|---|
+| Mean word F1 / recall / precision | 0.93 / 0.90 / 0.96 |
+| Per page F1 | 0.99 (exam guide), 0.96, 0.96, 0.95 (three papers), 0.91, 0.90 (two papers), 0.83 (receipt, a quarter of its words missed) |
+| Time per page | 6.7 s on average, about 9x slower than the 0.73 s of a page with a text layer |
+
+Typical slips are look-alike characters (`CI/CD` read as `Cl/CD`). Treat these as a best case: the pages are clean 2x renders with no noise,
+skew or stains, and the reference text comes from `pypdf`, which handles some LaTeX fonts imperfectly. A real photographed or faxed scan
+would score lower. Not measured here: the same pages through Python Docling's OCR, so there is no comparison between the two engines.
 
 ### Switching
 
@@ -44,14 +56,14 @@ PDF_ENGINE=docling-rs               # in .env; the default is docling
 ### What this does not show
 
 - **Linux and Docker.** Everything was measured on Windows. The Linux wheel exists but was not tried, so speed may differ.
-- **OCR at scale.** All 7 benchmark PDFs have a text layer. Only one scanned page has been tried since.
+- **OCR on real scans.** Only clean synthetic scans of 7 pages were tried (see above), and not against Python Docling's OCR.
 - **Large documents and concurrency.** The longest PDF has 26 pages, converted one at a time.
 - **A small evidence base.** 100 pages and 7 documents; the gold questions cover 3 of them. Other documents could differ in tables or
   reading order.
 - **Maturity.** docling.rs calls itself experimental, and not every GitHub release reaches PyPI, so the version is pinned.
 - **Torch stays.** The reranker (`ragrefine[rerank]`) still needs it.
 
-Until Linux, long documents and OCR are checked (tracked in issue #14), the default stays `docling`.
+Until Linux, long documents and real scans are checked (tracked in issue #14), the default stays `docling`.
 
 ## The Rust chunker
 
