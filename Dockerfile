@@ -32,6 +32,8 @@ ENV PATH=/app/.venv/bin:$PATH \
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 CMD curl -fs http://localhost:8000/health || exit 1
-# --proxy-headers: behind Caddy the real client address is in X-Forwarded-For, and the login throttle is per address.
-# '*' is safe because port 8000 is never published, only the proxy can reach it.
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Behind Caddy the real client address is in X-Forwarded-For, and the login lockout and sign-up throttle are per address.
+# uvicorn believes that header only from the addresses in FORWARDED_ALLOW_IPS (its own default is 127.0.0.1, kept here), so a client
+# that reaches the port directly cannot invent addresses. docker-compose.yml sets it to Caddy's address; set it to your proxy's if you run the image another way.
+ENV FORWARDED_ALLOW_IPS=127.0.0.1
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

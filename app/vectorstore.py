@@ -1,4 +1,4 @@
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 from langchain_chroma import Chroma
@@ -18,7 +18,7 @@ def owner_subdir(owner: int | None) -> Path:
     return Path() if owner is None else Path(f"u{owner}")
 
 
-@lru_cache(maxsize=None)
+@cache
 def get_vector_store(owner: int | None = None) -> Chroma:
     """The one place that knows about the storage backend. Created once per process and owner."""
     return Chroma(

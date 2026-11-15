@@ -44,8 +44,20 @@ AGENT_SUMMARIZE_TOKENS = 30000  # conversation size that triggers summarising ol
 AGENT_KEEP_MESSAGES = 8  # newest messages kept verbatim when summarising
 CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # largest PDF one upload may carry, then 413
+
+QUOTA_CHATS_PER_DAY = int(os.environ.get("QUOTA_CHATS_PER_DAY") or 200)  # questions one user may ask per UTC day, then 429; 0 = unlimited
+QUOTA_UPLOADS_PER_DAY = int(os.environ.get("QUOTA_UPLOADS_PER_DAY") or 30)  # PDFs one user may upload per UTC day, then 429; 0 = unlimited
+
+MAX_PENDING = int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
+
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300
-JWT_TTL_HOURS = 12  # how long a login lasts; the signing secret comes from the JWT_SECRET environment variable
+ACCESS_TOKEN_MINUTES = int(os.environ.get("ACCESS_TOKEN_MINUTES") or 15)  # life of the JWT the page sends; the signing secret comes from the JWT_SECRET environment variable
+REFRESH_TOKEN_DAYS = int(os.environ.get("REFRESH_TOKEN_DAYS") or 14)  # how long a login lasts without the person coming back
+REFRESH_REUSE_LEEWAY_SECONDS = 20  # a refresh token used this recently and presented again is a second tab, not theft: refused, family kept
+LOCKOUT_USER_FAILURES = 5  # wrong passwords for one username from one address within LOCKOUT_MINUTES, then 429 (even for the right password)
+LOCKOUT_IP_FAILURES = 20  # wrong passwords from one address within LOCKOUT_MINUTES, then 429
+LOCKOUT_MINUTES = 15
 
 DB_URL = f"sqlite:///{DATA / 'app.db'}"  # our own tables (threads, documents); schema changes go through Alembic
