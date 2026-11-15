@@ -27,7 +27,6 @@ jobs:
         run: |
           case "$HEAD" in
             integration/*|hotfix/*) ;;
-            ci/branch-flow) ;; # bootstrap: this PR installs the guard, so it passes once; delete this line after it merges
             *) echo "::error::'$HEAD' cannot open a pull request into main. Target its parent branch (see the PR template), or use integration/* or hotfix/*."; exit 1 ;;
           esac
 
