@@ -1,7 +1,7 @@
 """What an agent run did, written to `runs` and `run_steps` (backend/models.py).
 
 `RunRecorder` is a LangChain callback handler attached to one run in backend/routes/chat.py. It sees every model call and
-tool call, buffers them in memory and writes once when the run ends. It keeps tool arguments (cut to 500 characters) and
+tool call, writes each step as it finishes and the run row when it ends. It keeps tool arguments (cut to 500 characters) and
 result sizes, never prompts, answers or tool results. A failure in here is logged by exception class and never reaches the user."""
 import logging
 import re
@@ -110,7 +110,18 @@ class RunRecorder(AsyncCallbackHandler):
             return
         step, t0 = self.open.pop(key)
         step.update(extra, status=status, error=type(error).__name__ if error else None, duration_ms=round((time.perf_counter() - t0) * 1000))
+        self._save(step)
+
+    def _save(self, step: dict) -> None:
+        """Write a finished step now, so /runs/{id} shows a run's progress while it is still going (and keeps the steps of a run
+        that dies half way). A failed write is logged and dropped: tracing must not break the answer."""
         self.steps.append(step)
+        try:
+            with self.factory() as db:
+                db.add(RunStep(run_id=self.run_id, **step))
+                db.commit()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not save a step of run %s (%s)", self.run_id, type(exc).__name__)
 
     async def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kwargs):
         metadata = metadata or {}
@@ -148,7 +159,7 @@ class RunRecorder(AsyncCallbackHandler):
         elif name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
             self.context = (self.context + "\n" + str(data.get("text", "")))[-200_000:]
             ms = int(data["duration_ms"])
-            self.steps.append(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
+            self._save(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
                                          started_at=datetime.now(UTC) - timedelta(milliseconds=ms)))
 
     def finish(self, status: str, answer: str = "") -> None:
@@ -165,7 +176,6 @@ class RunRecorder(AsyncCallbackHandler):
                     [(s["name"], s["status"]) for s in steps if s["kind"] == "tool"], unsupported)
         try:
             with self.factory() as db:
-                db.add_all(RunStep(run_id=self.run_id, **s) for s in steps)
                 run = db.get(Run, self.run_id)
                 if run is not None:
                     run.status = status

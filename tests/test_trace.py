@@ -211,3 +211,11 @@ def test_web_fetch_url_found_in_a_passage_is_marked_this_run(user_store, fake_re
 
 def test_web_fetch_url_found_nowhere_is_unverified(store, fake_rerank, _tmp_db, monkeypatch):
     assert fetch_origin(monkeypatch, _tmp_db, "tell me something", "https://made-up.example/") == "unverified"
+
+
+def test_a_finished_step_is_saved_before_the_run_ends(_tmp_db, tester):
+    rec = trace.start(_tmp_db, tester.id, "t-live", None)
+    asyncio.run(rec.on_tool_start({"name": "list_documents"}, "{}", run_id="tool-1"))
+    asyncio.run(rec.on_tool_end("two files", run_id="tool-1"))
+    assert [(s.kind, s.name) for s in rows(_tmp_db, RunStep)] == [("tool", "list_documents")]
+    assert rows(_tmp_db, Run)[0].status == "running"  # not finished, yet its progress is already readable
