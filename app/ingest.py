@@ -61,7 +61,7 @@ def convert(path: Path, progress=None) -> str:
     `progress(stage, done, total)` is told how far Docling is, page by page."""
     # lazy imports: loading either engine takes seconds, and the agent's tools only need markdown_path
     if settings.PDF_ENGINE == "docling-rs":
-        from docling_rs import DocumentConverter  # pyright: ignore[reportMissingImports]  # optional extra (uv sync --extra rust); same API as Docling, see spike/REPORT.md
+        from docling_rs import DocumentConverter  # pyright: ignore[reportMissingImports]  # optional extra (uv sync --extra rust); same API as Docling, see rust/README.md
 
         def page_done(event) -> bool:  # docling.rs has no ConversionProgressKind: its page events carry completed_pages
             return getattr(event, "completed_pages", None) is not None
