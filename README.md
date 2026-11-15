@@ -54,6 +54,18 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 
 Every `POST /chat` writes one `runs` row (user, thread, status, model, token totals) and one `run_steps` row per thing the agent did, in order: the automatic prefetch search (with the ids of the passages it found), each model call (tokens, duration), each tool call (name, arguments cut to 500 characters, size of the result) and summarizations. Saved answers carry the `run_id` of the run that wrote them (`messages.run_id`). The `(file.pdf, section)` citations in the answer are checked against the file sections the model was actually shown (by the prefetch search or a tool), and `runs.citations` records each one as `supported`, `file_not_seen` or `heading_not_seen` (`runs.unsupported_citations` counts the rest): a deterministic check that the model cited something it saw, not that the passage supports the claim. Each `web_fetch` step also records where its URL came from in `detail.url_origin`: `user` (the person wrote it in this conversation), `this_run` (it appeared in a passage or tool result read during the run, which is how an injected link would get followed) or `unverified` (found nowhere the recorder can see, so possibly invented; a URL from an earlier turn's tool result lands here too). It never stores prompts, answers or tool results, and an error is kept as its class name only. A run still open at start-up is marked `error` (`Interrupted`), and runs older than `RUN_RETENTION_DAYS` (default 30, `0` keeps them all) are deleted then, with their steps.
 
+#### Trace UI (optional): Phoenix
+
+For a clickable trace tree of each run (model and tool spans, timings, tokens) run an [Arize Phoenix](https://github.com/Arize-ai/phoenix) server and point the app at it. Off by default.
+
+```
+uv sync --extra tracing                             # 7 small packages: the OpenTelemetry client side
+uvx --from arize-phoenix==21.0.0 phoenix serve      # the UI on http://localhost:6006 (or the compose profile below)
+PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006    # in .env, then restart; PHOENIX_PROJECT names the project (default rag-one-shot)
+```
+
+With Docker: `UV_SYNC_ARGS="--extra tracing" PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006 docker compose --profile tracing up --build` (the compose path has not been run, like the rest of the image). Unlike the `runs` tables, Phoenix receives the full prompts, passages and tool results, so it listens on localhost only and Caddy does not proxy it; set `OPENINFERENCE_HIDE_INPUTS=true` and `OPENINFERENCE_HIDE_OUTPUTS=true` to keep that content out and send only span structure and timings. Setting the endpoint without the extra stops the server at start-up. Phoenix shows what happened inside one run; the citation checks, ownership and `/runs` stay in the app's own tables.
+
 `app.db` is created and migrated at server start. After changing `backend/models.py`:
 `alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).
 

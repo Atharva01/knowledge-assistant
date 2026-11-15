@@ -7,7 +7,9 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # --frozen: exactly what uv.lock says (CPU-only torch on Linux, see pyproject.toml); no project install, it is not a package
-RUN uv sync --frozen --no-dev --no-install-project
+# UV_SYNC_ARGS: extra uv sync flags, e.g. "--extra tracing" (docker-compose.yml passes the UV_SYNC_ARGS variable through)
+ARG UV_SYNC_ARGS=""
+RUN uv sync --frozen --no-dev --no-install-project $UV_SYNC_ARGS
 
 
 FROM python:3.13-slim
