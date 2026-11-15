@@ -7,12 +7,13 @@ import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -183,11 +184,11 @@ def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
         raise unauthorized
     now = datetime.now(UTC)
     # One statement claims the token, so two simultaneous requests cannot both win.
-    claimed = db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
-                         .values(used_at=now).execution_options(synchronize_session=False)).rowcount
+    claimed = cast(CursorResult, db.execute(update(RefreshToken).where(RefreshToken.id == row.id, RefreshToken.used_at.is_(None))
+                                            .values(used_at=now).execution_options(synchronize_session=False))).rowcount
     db.commit()
     if not claimed:
-        if now - _utc(row.used_at) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
+        if now - _utc(cast(datetime, row.used_at)) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
             _revoke_family(db, row.family_id)
         raise unauthorized
     user = db.get(User, row.user_id)

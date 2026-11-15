@@ -1,8 +1,9 @@
 """Daily per-user limits on questions and uploads (every question spends LLM credits, every upload spends CPU)."""
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -26,10 +27,10 @@ def spend(db: Session, user: User, kind: str) -> None:
     limit, day, column = limits()[kind], today(), Usage.__table__.c[kind]
     if limit <= 0:  # 0 (or less) means unlimited, nothing to count
         return
-    taken = db.execute(
+    taken = cast(CursorResult, db.execute(
         insert(Usage).values(user_id=user.id, day=day, chats=int(kind == "chats"), uploads=int(kind == "uploads"))
         .on_conflict_do_update(index_elements=["user_id", "day"], set_={kind: column + 1}, where=column < limit)
-    ).rowcount > 0
+    )).rowcount > 0
     db.commit()
     if not taken:
         midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=UTC)

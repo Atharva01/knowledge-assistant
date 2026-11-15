@@ -49,7 +49,7 @@ async def chat(
     with factory() as db:
         quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
-    encoder = EventEncoder(accept=request.headers.get("accept"))
+    encoder = EventEncoder(accept=request.headers.get("accept", ""))  # the encoder ignores it
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
     run.config = {"configurable": {"user_id": user.id}}  # server-side: tells the agent whose documents it may search (app/owner.py)
 
