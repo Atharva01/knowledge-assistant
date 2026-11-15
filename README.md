@@ -23,7 +23,7 @@ PDF extraction runs on Python Docling by default. `PDF_ENGINE=docling-rs` in `.e
 
 Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
-Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
+Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login`, `/health` and `/ready` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API
 
@@ -40,7 +40,8 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /runs` | the logged-in user's agent runs (an admin sees everyone's), newest first; filters `status`, `thread_id`, `tool`, `unsupported=true`, `limit`, `offset` |
 | `GET /runs/{id}` | one run with its ordered steps and checked citations; `GET /runs/stats?hours=24` gives run, error and token totals, p50 and p95 duration, and the counts of runs with unsupported citations and of web fetches whose URL the person did not write |
 | `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
-| `GET /health` | liveness |
+| `GET /health` | liveness: the process is up (always `ok`) |
+| `GET /ready` | readiness: checks the SQL database, Chroma, Ollama (with the embedding model pulled) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
 
 ## Databases
 
