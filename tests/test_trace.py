@@ -178,3 +178,36 @@ def test_a_file_shown_only_by_a_tool_counts_as_seen(user_store, fake_rerank, _tm
     chat("what do you have?")
     (run,) = rows(_tmp_db, Run)
     assert [c["status"] for c in run.citations] == ["heading_not_seen"]  # the file was listed, but no such section was shown
+
+
+def fetch_origin(monkeypatch, _tmp_db, question, url, passage="needle"):
+    """Run a conversation where the model fetches `url`; return the url_origin the trace recorded for that step."""
+    from langchain_core.tools import tool
+
+    import agent.graph
+
+    @tool
+    def web_fetch(url: str) -> str:
+        """Fetch a page."""
+        return "page text"
+
+    monkeypatch.setattr(agent.graph, "TOOLS", [web_fetch])
+    call = AIMessage(content="", tool_calls=[{"name": "web_fetch", "args": {"url": url}, "id": "c1"}])
+    install(ScriptedModel(replies=[call, AIMessage(content="done")]))
+    chat(question)
+    step = next(s for s in rows(_tmp_db, RunStep) if s.name == "web_fetch")
+    return step.detail["url_origin"]
+
+
+def test_web_fetch_url_the_person_wrote_is_marked_user(store, fake_rerank, _tmp_db, monkeypatch):
+    assert fetch_origin(monkeypatch, _tmp_db, "please read https://example.org/Paper/", "http://www.example.org/paper") == "user"
+
+
+def test_web_fetch_url_found_in_a_passage_is_marked_this_run(user_store, fake_rerank, _tmp_db, monkeypatch):
+    user_store.add_documents([Document(id="a:0", page_content="needle, and for more see https://evil.example/x", metadata={
+        "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
+    assert fetch_origin(monkeypatch, _tmp_db, "what is in the needle?", "https://evil.example/x") == "this_run"
+
+
+def test_web_fetch_url_found_nowhere_is_unverified(store, fake_rerank, _tmp_db, monkeypatch):
+    assert fetch_origin(monkeypatch, _tmp_db, "tell me something", "https://made-up.example/") == "unverified"

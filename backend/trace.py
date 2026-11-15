@@ -46,13 +46,29 @@ def check_citations(answer: str, seen: dict[str, set[str]]) -> list[dict]:
     return out
 
 
+def _bare(url: str) -> str:
+    return re.sub(r"^https?://(www\.)?", "", url.strip().casefold()).rstrip("/")
+
+
+def url_origin(url: str, said: str, context: str) -> str:
+    """Where a web_fetch URL came from: "user" (the person wrote it in this conversation), "this_run" (it was in a passage or tool
+    result the model read during this run: the way an injected link gets followed) or "unverified" (not found anywhere we can see)."""
+    bare = _bare(url)
+    if not bare:
+        return "unverified"
+    if bare in said.casefold():
+        return "user"
+    return "this_run" if bare in context.casefold() else "unverified"
+
+
 def start(factory: sessionmaker, user_id: int, thread_id: str, client_run_id: str | None) -> "RunRecorder":
     """Record that a run began (so a crash leaves a 'running' row, not nothing) and return the recorder for it."""
     run_id = uuid.uuid4().hex
     with factory() as db:
         db.add(Run(id=run_id, user_id=user_id, thread_id=thread_id, client_run_id=client_run_id, status="running"))
         db.commit()
-    return RunRecorder(factory, run_id)
+        said = "\n".join(db.scalars(select(Message.content).where(Message.thread_id == thread_id, Message.role == "user")))
+    return RunRecorder(factory, run_id, said[-100_000:])
 
 
 def tidy(factory: sessionmaker, keep_days: int) -> None:
@@ -70,8 +86,10 @@ def tidy(factory: sessionmaker, keep_days: int) -> None:
 
 
 class RunRecorder(AsyncCallbackHandler):
-    def __init__(self, factory: sessionmaker, run_id: str):
+    def __init__(self, factory: sessionmaker, run_id: str, said: str = ""):
         self.factory, self.run_id = factory, run_id
+        self.said = said  # everything the person has written in this thread; read to classify web_fetch URLs, never stored
+        self.context = ""  # passages and tool results the model read in this run (capped); same use, never stored
         self.open: dict = {}  # LangChain run id -> (step, perf_counter at start)
         self.steps: list[dict] = []
         self.seen: dict[str, set[str]] = {}  # file name (normalised) -> headings of the sections the model was shown; never stored
@@ -107,11 +125,17 @@ class RunRecorder(AsyncCallbackHandler):
         self._end(run_id, "error", error)
 
     async def on_tool_start(self, serialized, input_str, *, run_id, **kwargs):
-        self._begin(run_id, "tool", serialized.get("name") or "unknown", args=str(input_str)[:ARGS_MAX])
+        name = serialized.get("name") or "unknown"
+        detail = None
+        if name == "web_fetch":
+            detail = {"url_origin": url_origin(str((kwargs.get("inputs") or {}).get("url", "")), self.said, self.context)}
+        self._begin(run_id, "tool", name, args=str(input_str)[:ARGS_MAX], detail=detail)
 
     async def on_tool_end(self, output, *, run_id, **kwargs):
         content = getattr(output, "content", output)
-        self._end(run_id, result_size=len(content if isinstance(content, str) else str(content)))
+        content = content if isinstance(content, str) else str(content)
+        self.context = (self.context + "\n" + content)[-200_000:]
+        self._end(run_id, result_size=len(content))
 
     async def on_tool_error(self, error, *, run_id, **kwargs):
         self._end(run_id, "error", error)
@@ -121,6 +145,7 @@ class RunRecorder(AsyncCallbackHandler):
             for source, heading in data["sections"]:
                 self.seen.setdefault(_norm(source), set()).update([_norm(heading)] if heading else [])
         elif name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
+            self.context = (self.context + "\n" + str(data.get("text", "")))[-200_000:]
             ms = int(data["duration_ms"])
             self.steps.append(self._step("prefetch", "retrieve", duration_ms=ms, detail={"chunk_ids": list(data["chunk_ids"])},
                                          started_at=datetime.now(UTC) - timedelta(milliseconds=ms)))

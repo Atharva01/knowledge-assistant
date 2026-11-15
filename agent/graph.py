@@ -52,11 +52,12 @@ class Prefetch(AgentMiddleware):
         t0 = time.perf_counter()
         docs = retrieve(question, owner=current_owner()) if question.strip() else []
         # retrieve() fires no LangChain callback of its own, so the run's trace recorder (backend/trace.py) is told by hand
-        tell_recorder("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs]})
+        text = format_chunks(docs) if docs else ""
+        tell_recorder("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs], "text": text})
         cited = [
             {k: d.metadata[k] for k in ("source", "chunk_index", "headings")} for d in docs
         ]
-        return {"cited_chunks": cited, "prefetch": format_chunks(docs) if docs else ""}
+        return {"cited_chunks": cited, "prefetch": text}
 
     def _with_prefetch(self, request):
         text = request.state.get("prefetch") or "(nothing relevant found yet)"
