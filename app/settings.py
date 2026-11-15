@@ -25,6 +25,12 @@ MARKDOWN_DIR = DATA / "docs" / "processed"  # cleaned Docling markdown, one <pdf
 CHROMA_PATH = str(DATA / "chroma_db")  # absolute, so it doesn't depend on the working directory
 COLLECTION = "docs"
 
+# PDF -> markdown engine: "docling" (Python, the default) or "docling-rs" (Rust port, about 5x faster warm, see spike/REPORT.md).
+# Needs `uv sync --extra rust` and a one-time `python -m app.fetch_rust_models`. Unset or empty means "docling".
+PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling").strip().lower()
+if PDF_ENGINE not in {"docling", "docling-rs"}:  # a typo must stop the server, not quietly pick an engine
+    raise ValueError(f"PDF_ENGINE must be 'docling' or 'docling-rs', not {PDF_ENGINE!r}")
+
 # agent tools
 TOOL_MAX_K = 8  # most passages one tool call may return
 TOOL_MAX_WINDOW = 3  # most neighbouring passages read on each side of a hit
