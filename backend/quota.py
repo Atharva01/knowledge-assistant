@@ -39,6 +39,8 @@ def spend(db: Session, user: User, kind: str) -> None:
 
 
 def remaining(db: Session, user: User) -> dict[str, int | None]:
-    """What is left today per kind; None for an unlimited kind."""
+    """What is left today per kind; None for an unlimited kind (and for everything, for an admin: spend() never limits them)."""
+    if user.role == "admin":
+        return {k: None for k in limits()}
     row = db.scalar(select(Usage).where(Usage.user_id == user.id, Usage.day == today()))
     return {k: max(0, v - (getattr(row, k) if row else 0)) if v > 0 else None for k, v in limits().items()}

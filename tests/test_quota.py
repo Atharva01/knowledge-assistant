@@ -85,6 +85,13 @@ def test_me_reports_what_is_left(monkeypatch):
     assert client.get("/auth/me").json()["quota"] == {"chats": 5, "uploads": 3}
 
 
+def test_an_admin_is_reported_as_unlimited(_tmp_db, monkeypatch):
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 5)
+    monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 3)
+    with _tmp_db() as db:
+        assert quota.remaining(db, User(id=1, username="boss", role="admin")) == {"chats": None, "uploads": None}
+
+
 def test_a_limit_of_zero_means_unlimited(_tmp_db, tester, monkeypatch):
     monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 0)
     monkeypatch.setattr(settings, "QUOTA_UPLOADS_PER_DAY", 3)
