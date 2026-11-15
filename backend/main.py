@@ -18,7 +18,7 @@ from backend.auth import secret
 from backend.db import SessionLocal
 from backend.logs import RequestContext
 from backend.logs import configure as configure_logs
-from backend.routes import admin, ask, auth, chat, documents, ready, runs, threads
+from backend.routes import admin, ask, auth, chat, documents, metrics, ready, runs, threads
 
 
 @asynccontextmanager
@@ -87,6 +87,7 @@ app.include_router(chat.router)
 app.include_router(threads.router)
 app.include_router(runs.router)
 app.include_router(ready.router)
+app.include_router(metrics.router)
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js

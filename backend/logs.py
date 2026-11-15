@@ -18,6 +18,7 @@ from traceback import extract_tb
 from starlette.datastructures import Headers, MutableHeaders
 
 from app import settings
+from backend.metrics import observe_request
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 VALID_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")  # anything else is replaced: an id is written into logs and headers
@@ -90,4 +91,5 @@ class RequestContext:
                 "duration_ms": round((time.perf_counter() - started) * 1000), "user_id": scope.get("state", {}).get("user_id"),
                 "client": (scope.get("client") or ("-",))[0],
             })
+            observe_request(scope["method"], route, status, time.perf_counter() - started)
             request_id_var.reset(token)

@@ -84,6 +84,10 @@ One JSON object per line on stdout (`LOG_FORMAT=text` for a readable console; `L
 
 Security events go on the `security` logger, one line each with an `event` field: `auth.login_ok`, `auth.login_failed`, `auth.login_locked`, `auth.login_refused` (right password, account not active), `auth.signup`, `auth.signup_refused`, `auth.signup_throttled`, `auth.refresh_reuse` (a copied refresh token: the login is revoked), `auth.token_rejected` (`missing` at `DEBUG`, `invalid` and `inactive` at `WARNING`), `authz.admin_required`, `admin.user_changed` and `quota.exceeded`. Never a password, token or message text. A username appears only when that account exists; for an unknown name only a 10-character hash (people type passwords into the username box). Values are cut to 64 characters and JSON escapes control characters, so a hostile name cannot forge a second line.
 
+## Metrics
+
+`GET /metrics` (Prometheus text format, admin Bearer token) serves service counters: `http_requests_total` and `http_request_duration_seconds` by method, route template and status class, `agent_runs_total` by outcome, `agent_tokens_total` by direction, `agent_tool_calls_total` by tool and status, and `agent_unsupported_citations_total`. Labels have small fixed sets of values and never contain a user, thread, document or question, so one client cannot create endless series. Counters live in the process and reset on restart (one worker). Per-run detail is in `/runs` and Phoenix, not here.
+
 ## Agent tools (`agent/tools.py`, all read-only)
 
 `search_documents`, `read_neighbors`, `get_outline`, `list_documents`, `read_section`, `grep_document`.

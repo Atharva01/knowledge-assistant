@@ -13,6 +13,7 @@ from langchain_core.callbacks import AsyncCallbackHandler
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 
+from backend.metrics import observe_run
 from backend.models import Message, Run, RunStep
 
 log = logging.getLogger(__name__)
@@ -159,6 +160,9 @@ class RunRecorder(AsyncCallbackHandler):
         calls = [s for s in steps if s["kind"] in ("llm", "summarize")]
         failed = next((s["error"] for s in steps if s["status"] == "error"), None)
         citations = check_citations(answer, self.seen)
+        unsupported = sum(c["status"] != "supported" for c in citations)
+        observe_run(status, sum(s["input_tokens"] or 0 for s in calls), sum(s["output_tokens"] or 0 for s in calls),
+                    [(s["name"], s["status"]) for s in steps if s["kind"] == "tool"], unsupported)
         try:
             with self.factory() as db:
                 db.add_all(RunStep(run_id=self.run_id, **s) for s in steps)
@@ -170,7 +174,7 @@ class RunRecorder(AsyncCallbackHandler):
                     run.input_tokens = sum(s["input_tokens"] or 0 for s in calls)
                     run.output_tokens = sum(s["output_tokens"] or 0 for s in calls)
                     run.citations = citations or None
-                    run.unsupported_citations = sum(c["status"] != "supported" for c in citations)
+                    run.unsupported_citations = unsupported
                     run.finished_at = datetime.now(UTC)
                 db.commit()
         except Exception as exc:  # the answer was already sent: losing its trace must not turn into an error  # noqa: BLE001
