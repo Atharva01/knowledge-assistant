@@ -95,6 +95,8 @@ jobs:
       - name: JavaScript parses
         run: |
           for f in backend/static/*.js; do node --check "$f"; done
+      - name: Browser authentication flow
+        run: node tests/browser_auth.mjs
 
   terraform:
     name: Terraform

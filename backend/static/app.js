@@ -13,13 +13,17 @@ function logout() {
 // the page cannot read; POST /auth/refresh trades it for a new access token and rotates the cookie.
 let access = null, accessExpires = 0, refreshing = null;
 function refresh() {
-  refreshing ||= fetch("/auth/refresh", { method: "POST" })
-    .then(async (res) => {
-      if (!res.ok) throw new Error("not logged in");
-      const body = await res.json();
-      access = body.access_token; accessExpires = Date.now() + body.expires_in * 1000; store("username", body.username);
-    })
-    .finally(() => { refreshing = null; });  // one refresh at a time: a second one would present the already-rotated token
+  const rotate = async () => {
+    const res = await fetch("/auth/refresh", { method: "POST" });
+    if (!res.ok) throw new Error("not logged in");
+    const body = await res.json();
+    access = body.access_token; accessExpires = Date.now() + body.expires_in * 1000; store("username", body.username);
+  };
+  // A tab-local promise is not enough: tabs share the refresh cookie but have separate JavaScript state.
+  refreshing ||= (navigator.locks
+    ? navigator.locks.request("rag-one-shot-refresh", rotate)
+    : rotate()
+  ).finally(() => { refreshing = null; });
   return refreshing;
 }
 async function token() {
