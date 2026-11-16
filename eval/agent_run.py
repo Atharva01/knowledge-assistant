@@ -11,6 +11,7 @@ import asyncio
 import json
 import time
 from collections import Counter
+from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -54,29 +55,37 @@ def summary(name: str, results: list[dict], ok: list[bool]) -> None:
     print(line)
 
 
-async def main(limit: int | None, owner: int) -> None:
-    rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()][:limit]
+async def main(limit: int | None, owner: int, qa: Path = QA, skip_oneshot: bool = False) -> None:
+    rows = [json.loads(line) for line in qa.read_text(encoding="utf-8").splitlines() if line.strip()][:limit]
     retrieve("warm-up", owner=owner)  # first call loads the reranker; keep it out of the latencies
     agent = build_agent(InMemorySaver())
     shot, agt = [], []
     for i, row in enumerate(rows):
-        shot.append(run_oneshot(row, owner))
+        shot.append(None if skip_oneshot else run_oneshot(row, owner))  # one-shot answers cannot combine papers: skip it for cross-paper files
         agt.append(await run_agent(agent, row, i, owner))
-        print(f"{i + 1:>2}/{len(rows)} oneshot={'ok ' if correct(shot[-1]['text'], row) else 'MISS'} "
+        one = "" if shot[-1] is None else f"oneshot={'ok ' if correct(shot[-1]['text'], row) else 'MISS'} "
+        print(f"{i + 1:>2}/{len(rows)} {one}"
               f"agent={'ok ' if correct(agt[-1]['text'], row) else 'MISS'} {agt[-1]['s']:5.1f}s tools={agt[-1]['tools']}  {row['q'][:60]}", flush=True)
-    ok_shot = [correct(r["text"], row) for r, row in zip(shot, rows, strict=True)]
     ok_agt = [correct(r["text"], row) for r, row in zip(agt, rows, strict=True)]
     print()
-    summary("one-shot", shot, ok_shot)
-    summary("agent", agt, ok_agt)
-    print("tools used:", dict(Counter(t for r in agt for t in r["tools"])))
-    for label, a, b in (("agent right, one-shot wrong", ok_agt, ok_shot), ("one-shot right, agent wrong", ok_shot, ok_agt)):
-        diff = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x and not y]
-        print(f"\n{label}: {len(diff)}" + "".join(f"\n  - {rows[i]['q']}" for i in diff))
-    both = [i for i, (x, y) in enumerate(zip(ok_agt, ok_shot, strict=True)) if not x and not y]
-    print(f"\nboth wrong: {len(both)}" + "".join(f"\n  - {rows[i]['q']}  (want {rows[i]['answer_contains']})" for i in both))
-    with open("eval/agent_run_answers.json", "w", encoding="utf-8") as f:  # for reading the actual answers behind the misses
-        json.dump([{"q": r["q"], "want": r["answer_contains"], "oneshot": s["text"], "agent": a["text"], "tools": a["tools"]}
+    if skip_oneshot:
+        summary("agent", agt, ok_agt)
+        print("tools used:", dict(Counter(t for r in agt for t in r["tools"])))
+        wrong = [i for i, ok in enumerate(ok_agt) if not ok]
+        print(f"\nagent wrong: {len(wrong)}" + "".join(f"\n  - {rows[i]['q']}  (want {rows[i]['answer_contains']})" for i in wrong))
+    else:
+        ok_shot = [correct(r["text"], row) for r, row in zip(shot, rows, strict=True)]
+        summary("one-shot", shot, ok_shot)
+        summary("agent", agt, ok_agt)
+        print("tools used:", dict(Counter(t for r in agt for t in r["tools"])))
+        for label, a, b in (("agent right, one-shot wrong", ok_agt, ok_shot), ("one-shot right, agent wrong", ok_shot, ok_agt)):
+            diff = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x and not y]
+            print(f"\n{label}: {len(diff)}" + "".join(f"\n  - {rows[i]['q']}" for i in diff))
+        both = [i for i, (x, y) in enumerate(zip(ok_agt, ok_shot, strict=True)) if not x and not y]
+        print(f"\nboth wrong: {len(both)}" + "".join(f"\n  - {rows[i]['q']}  (want {rows[i]['answer_contains']})" for i in both))
+    out = "eval/agent_run_answers.json" if qa == QA else f"eval/agent_run_answers.{qa.stem}.json"  # another question file must not overwrite the default one
+    with open(out, "w", encoding="utf-8") as f:  # for reading the actual answers behind the misses
+        json.dump([{"q": r["q"], "want": r["answer_contains"], "oneshot": s["text"] if s else None, "agent": a["text"], "tools": a["tools"]}
                    for r, s, a in zip(rows, shot, agt, strict=True)], f, indent=1, ensure_ascii=False)
 
 
@@ -84,5 +93,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--limit", type=int)
     p.add_argument("--owner", required=True, help="username whose library is evaluated")
+    p.add_argument("--qa", type=Path, default=QA, help="question file (jsonl with q and answer_contains); default eval/qa.jsonl")
+    p.add_argument("--skip-oneshot", action="store_true", help="run only the agent (for questions that need several papers)")
     args = p.parse_args()
-    asyncio.run(main(args.limit, owner_id(args.owner)))
+    asyncio.run(main(args.limit, owner_id(args.owner), args.qa, args.skip_oneshot))
