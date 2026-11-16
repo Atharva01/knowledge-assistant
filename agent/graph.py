@@ -2,6 +2,7 @@
 
 Every turn starts with a prefetch: the question is searched once up front, so easy questions need no tool call.
 Conversation memory is the checkpointer (one thread per `thread_id`); summarisation keeps long threads small."""
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from langchain.agents.middleware.types import PrivateStateAttr
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, web_fetch
+from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, tell_recorder, web_fetch
 from app import settings
 from app.inference import get_llm
 from app.owner import current_owner
@@ -48,11 +49,15 @@ class Prefetch(AgentMiddleware):
 
     def before_agent(self, state: RagState, runtime) -> dict:  # pyright: ignore[reportIncompatibleMethodOverride]  # narrows state to RagState on purpose
         question = next((m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
+        t0 = time.perf_counter()
         docs = retrieve(question, owner=current_owner()) if question.strip() else []
+        # retrieve() fires no LangChain callback of its own, so the run's trace recorder (backend/trace.py) is told by hand
+        text = format_chunks(docs) if docs else ""
+        tell_recorder("prefetch", {"duration_ms": round((time.perf_counter() - t0) * 1000), "chunk_ids": [d.id for d in docs], "text": text})
         cited = [
             {k: d.metadata[k] for k in ("source", "chunk_index", "headings")} for d in docs
         ]
-        return {"cited_chunks": cited, "prefetch": format_chunks(docs) if docs else ""}
+        return {"cited_chunks": cited, "prefetch": text}
 
     def _with_prefetch(self, request):
         text = request.state.get("prefetch") or "(nothing relevant found yet)"

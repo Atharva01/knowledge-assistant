@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -44,7 +44,52 @@ class Message(Base):
     thread_id: Mapped[str] = mapped_column(index=True)
     role: Mapped[str]  # "user" | "assistant"
     content: Mapped[str] = mapped_column(Text)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))  # the agent run that wrote this answer (NULL for questions and older rows)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Run(Base):
+    """One agent run (one POST /chat): who asked, how it ended, what it cost. The steps are in `run_steps`. Never holds the
+    prompt or the answer (the answer is in `messages`, linked by `run_id`), so this table is safe to keep and to show."""
+
+    __tablename__ = "runs"
+
+    id: Mapped[str] = mapped_column(primary_key=True)  # made by the server; the client's runId is not trusted to be unique
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    thread_id: Mapped[str] = mapped_column(index=True)
+    client_run_id: Mapped[str | None]  # the AG-UI runId the browser sent
+    request_id: Mapped[str | None]  # the X-Request-ID of the /chat request: joins this row to the log lines
+    status: Mapped[str]  # "running" | "ok" | "error" | "cancelled"
+    error: Mapped[str | None]  # exception class name of the first failed step, never its message
+    model: Mapped[str | None]
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    # each (file, heading) citation in the answer: {"source", "heading", "status": "supported" | "file_not_seen" | "heading_not_seen"}
+    citations: Mapped[list | None] = mapped_column(JSON)
+    unsupported_citations: Mapped[int] = mapped_column(default=0, server_default="0")  # how many of them are not "supported"
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunStep(Base):
+    """One thing the agent did inside a run, in order: the prefetch search, a model call, a tool call, a summarization."""
+
+    __tablename__ = "run_steps"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)  # SQLite foreign keys are not enforced here: deleting a run deletes its steps first
+    seq: Mapped[int]  # order the steps started in
+    kind: Mapped[str]  # "prefetch" | "llm" | "tool" | "summarize"
+    name: Mapped[str]  # tool name, or model name
+    status: Mapped[str]  # "ok" | "error" | "cancelled" (still open when the run ended, e.g. Stop)
+    error: Mapped[str | None]  # exception class name only
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    args: Mapped[str | None]  # tool arguments (what the agent searched for), cut to 500 characters
+    result_size: Mapped[int | None]  # characters a tool returned; the text itself is not kept
+    detail: Mapped[dict | None] = mapped_column(JSON)  # step-specific facts, e.g. {"chunk_ids": [...]} for a search
 
 
 class Document(Base):

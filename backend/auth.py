@@ -2,6 +2,7 @@
 JWT_SECRET must be set in the environment (or .env): tokens are only as private as that secret."""
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import settings
+from backend.audit import event, who  # noqa: F401  who is re-exported for the routes
 from backend.db import get_db
 from backend.models import LoginAttempt, RefreshToken, User
 
@@ -115,6 +117,7 @@ def refuse_if_locked(db: Session, request: Request, username: str) -> None:
     """429 while this username from this address (or this address alone) has too many recent wrong passwords."""
     if (failures(db, _user_key(request, username), settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_USER_FAILURES
             or failures(db, f"ip:{client_address(request)}", settings.LOCKOUT_MINUTES) >= settings.LOCKOUT_IP_FAILURES):
+        event("auth.login_locked", logging.WARNING, client=client_address(request), **who(db, username))
         raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)})
 
 
@@ -131,6 +134,7 @@ def throttle_signup(db: Session, request: Request) -> None:
     """Every sign-up try counts: at most settings.AUTH_ATTEMPTS per window per address."""
     key = f"signup:{client_address(request)}"
     if failures(db, key, settings.AUTH_WINDOW_SECONDS / 60) >= settings.AUTH_ATTEMPTS:
+        event("auth.signup_throttled", logging.WARNING, client=client_address(request))
         raise HTTPException(429, "too many attempts, try again in a few minutes", headers={"Retry-After": str(settings.AUTH_WINDOW_SECONDS)})
     add_failure(db, key)
 
@@ -189,6 +193,7 @@ def rotate_refresh(db: Session, raw: str | None) -> tuple[User, str]:
     db.commit()
     if not claimed:
         if now - _utc(cast(datetime, row.used_at)) > timedelta(seconds=settings.REFRESH_REUSE_LEEWAY_SECONDS):
+            event("auth.refresh_reuse", logging.WARNING, user_id=row.user_id)  # a copied token: the whole login is revoked
             _revoke_family(db, row.family_id)
         raise unauthorized
     user = db.get(User, row.user_id)
@@ -210,22 +215,27 @@ def set_refresh_cookie(response: Response, request: Request, raw: str) -> None:
     response.set_cookie(REFRESH_COOKIE, raw, max_age=settings.REFRESH_TOKEN_DAYS * 86400, path="/auth", httponly=True, samesite="strict", secure=secure)
 
 
-def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:
     """FastAPI dependency: the logged-in user, or 401. Tests replace this one function."""
     unauthorized = HTTPException(401, "not logged in", headers={"WWW-Authenticate": "Bearer"})
     if creds is None:
+        event("auth.token_rejected", logging.DEBUG, reason="missing", client=client_address(request))
         raise unauthorized
     try:
         user_id = int(jwt.decode(creds.credentials, secret(), algorithms=["HS256"])["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):  # bad signature, expired, malformed
+        event("auth.token_rejected", logging.WARNING, reason="invalid", client=client_address(request))
         raise unauthorized from None
     user = db.get(User, user_id)
     if user is None or user.status != "active":  # account deleted, disabled or never approved: a token already issued stops working at once
+        event("auth.token_rejected", logging.WARNING, reason="inactive", user_id=user_id, client=client_address(request))
         raise unauthorized
+    request.state.user_id = user.id  # for the request log line (backend/logs.py)
     return user
 
 
 def require_admin(user: User = Depends(current_user)) -> User:
     if user.role != "admin":
+        event("authz.admin_required", logging.WARNING, user_id=user.id)
         raise HTTPException(403, "admins only")
     return user

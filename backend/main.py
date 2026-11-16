@@ -11,18 +11,24 @@ from starlette.datastructures import Headers
 
 from agent.graph import build_agent, open_checkpointer
 from alembic import command
-from app import settings
+from app import settings, tracing
 from app.retrieve import warm_up
+from backend import trace
 from backend.auth import secret
 from backend.db import SessionLocal
-from backend.routes import admin, ask, auth, chat, documents, threads
+from backend.logs import RequestContext
+from backend.logs import configure as configure_logs
+from backend.routes import admin, ask, auth, chat, documents, metrics, ready, runs, threads
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logs()  # first, so everything that follows logs in the chosen format
     secret()  # fail at startup, not at the first login, when JWT_SECRET is missing
+    tracing.setup()  # optional Phoenix export; stops the server here when it is switched on but the extra is missing
     command.upgrade(Config(str(settings.ROOT / "alembic.ini")), "head")  # create/upgrade app.db; a no-op when it is current
     documents.mark_interrupted(SessionLocal)  # uploads that were running when the last process stopped
+    trace.tidy(SessionLocal, settings.RUN_RETENTION_DAYS)  # likewise for agent runs, and delete the old ones
     warm_up()  # pay the ~15 s model load at startup, not on the first user request
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
         app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False)
@@ -70,6 +76,7 @@ class CapUploadSize:
 
 
 app.add_middleware(CapUploadSize)
+app.add_middleware(RequestContext)  # added last = outermost: it sees (and logs) every request, including the ones CapUploadSize refuses
 
 
 app.include_router(auth.router)
@@ -78,6 +85,9 @@ app.include_router(documents.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(threads.router)
+app.include_router(runs.router)
+app.include_router(ready.router)
+app.include_router(metrics.router)
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js

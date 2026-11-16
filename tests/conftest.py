@@ -36,7 +36,7 @@ class ScriptedModel(BaseChatModel):
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):  # streamed like a real model: AG-UI text events come from stream chunks
         reply = self._next(messages)
         calls = [{"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": i} for i, c in enumerate(reply.tool_calls)]
-        yield ChatGenerationChunk(message=AIMessageChunk(content=reply.content, tool_call_chunks=calls))
+        yield ChatGenerationChunk(message=AIMessageChunk(content=reply.content, tool_call_chunks=calls, usage_metadata=reply.usage_metadata))
 
 
 @pytest.fixture(autouse=True)

@@ -23,7 +23,7 @@ PDF extraction runs on Python Docling by default. `PDF_ENGINE=docling-rs` in `.e
 
 Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
-Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login` and `/health` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
+Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login`, `/health` and `/ready` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API
 
@@ -37,8 +37,11 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /threads` | conversations seen so far, newest first |
 | `DELETE /threads/{id}` | delete a conversation: list entry, saved transcript and the agent's memory of it |
 | `GET /threads/{id}/messages` | the saved transcript (questions and answers as the person saw them) |
+| `GET /runs` | the logged-in user's agent runs (an admin sees everyone's), newest first; filters `status`, `thread_id`, `tool`, `unsupported=true`, `limit`, `offset` |
+| `GET /runs/{id}` | one run with its ordered steps and checked citations; `GET /runs/stats?hours=24` gives run, error and token totals, p50 and p95 duration, and the counts of runs with unsupported citations and of web fetches whose URL the person did not write |
 | `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
-| `GET /health` | liveness |
+| `GET /health` | liveness: the process is up (always `ok`) |
+| `GET /ready` | readiness: checks the SQL database, Chroma, Ollama (with the embedding model pulled) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
 
 ## Databases
 
@@ -46,7 +49,23 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 |---|---|---|
 | `chroma_db/` | Chroma | chunks and embeddings: one collection per user (`docs_u<id>`), so a search can only ever see its owner's documents. `docs` is the legacy shared collection |
 | `agent_state.db` | LangGraph | conversation messages per thread |
-| `app.db` | SQLAlchemy + Alembic | `users`, `threads` and `documents` (each owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization) tables |
+| `app.db` | SQLAlchemy + Alembic | `users`, `threads` and `documents` (each owned by a user), `messages` (the transcript the page shows; the agent's own memory is trimmed by summarization), `runs` and `run_steps` (a trace of every agent run, see below) tables |
+
+### Agent run traces
+
+Every `POST /chat` and `POST /ask` writes one `runs` row (`/ask` runs have `thread_id` `ask`; they have the prefetch and model steps only, no tools and no citation check). Steps are saved as each one finishes, so `GET /runs/{id}` shows a run's progress while it is still going. Each `/chat` span in Phoenix carries `user_id`, `run_id` and `request_id` in its metadata (the thread id is the Phoenix session), which join it to the `runs` row and the log lines. A `/chat` run writes one `runs` row (user, thread, status, model, token totals) and one `run_steps` row per thing the agent did, in order: the automatic prefetch search (with the ids of the passages it found), each model call (tokens, duration), each tool call (name, arguments cut to 500 characters, size of the result) and summarizations. Saved answers carry the `run_id` of the run that wrote them (`messages.run_id`). The `(file.pdf, section)` citations in the answer are checked against the file sections the model was actually shown (by the prefetch search or a tool), and `runs.citations` records each one as `supported`, `file_not_seen` or `heading_not_seen` (`runs.unsupported_citations` counts the rest): a deterministic check that the model cited something it saw, not that the passage supports the claim. Each `web_fetch` step also records where its URL came from in `detail.url_origin`: `user` (the person wrote it in this conversation), `this_run` (it appeared in a passage or tool result read during the run, which is how an injected link would get followed) or `unverified` (found nowhere the recorder can see, so possibly invented; a URL from an earlier turn's tool result lands here too). It never stores prompts, answers or tool results, and an error is kept as its class name only. A run still open at start-up is marked `error` (`Interrupted`), and runs older than `RUN_RETENTION_DAYS` (default 30, `0` keeps them all) are deleted then, with their steps.
+
+#### Trace UI (optional): Phoenix
+
+For a clickable trace tree of each run (model and tool spans, timings, tokens) run an [Arize Phoenix](https://github.com/Arize-ai/phoenix) server and point the app at it. Off by default.
+
+```
+uv sync --extra tracing                             # 7 small packages: the OpenTelemetry client side
+uvx --from arize-phoenix==21.0.0 phoenix serve      # the UI on http://localhost:6006 (or the compose profile below)
+PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006    # in .env, then restart; PHOENIX_PROJECT names the project (default rag-one-shot)
+```
+
+With Docker: `UV_SYNC_ARGS="--extra tracing" PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006 docker compose --profile tracing up --build` (the compose path has not been run, like the rest of the image). Unlike the `runs` tables, Phoenix receives the full prompts, passages and tool results, so it listens on localhost only and Caddy does not proxy it; set `OPENINFERENCE_HIDE_INPUTS=true` and `OPENINFERENCE_HIDE_OUTPUTS=true` to keep that content out and send only span structure and timings. Setting the endpoint without the extra stops the server at start-up. Phoenix shows what happened inside one run; the citation checks, ownership and `/runs` stay in the app's own tables.
 
 `app.db` is created and migrated at server start. After changing `backend/models.py`:
 `alembic revision --autogenerate -m "what changed"` (a test fails if a model change has no migration).
@@ -58,6 +77,16 @@ Each account has its own library: its own Chroma collection, and its own folders
 ```
 python -m backend.claim_documents <username>
 ```
+
+## Logs
+
+One JSON object per line on stdout (`LOG_FORMAT=text` for a readable console; `LOG_LEVEL`, default `INFO`): time, level, logger, message, the request id, and the fields of the call. Every request gets an id (a well-formed inbound `X-Request-ID` of 8 to 64 letters, digits, `.`, `_`, `-` is kept, anything else replaced), returned in the `X-Request-ID` response header and written to `runs.request_id` (also in `GET /runs`), so a log line, a failed response and a run's trace join on that one id. Each request writes one `request` line when its response has finished (for `/chat`, when the stream ends): method, route template, path, status, `duration_ms`, `user_id` and client address; `/health` lines are at `DEBUG`. An exception is logged as its class and the last three places it passed (`exc_type`, `where`), never its message, which can carry secrets or document text.
+
+Security events go on the `security` logger, one line each with an `event` field: `auth.login_ok`, `auth.login_failed`, `auth.login_locked`, `auth.login_refused` (right password, account not active), `auth.signup`, `auth.signup_refused`, `auth.signup_throttled`, `auth.refresh_reuse` (a copied refresh token: the login is revoked), `auth.token_rejected` (`missing` at `DEBUG`, `invalid` and `inactive` at `WARNING`), `authz.admin_required`, `admin.user_changed` and `quota.exceeded`. Never a password, token or message text. A username appears only when that account exists; for an unknown name only a 10-character hash (people type passwords into the username box). Values are cut to 64 characters and JSON escapes control characters, so a hostile name cannot forge a second line.
+
+## Metrics
+
+`GET /metrics` (Prometheus text format, admin Bearer token) serves service counters: `http_requests_total` and `http_request_duration_seconds` by method, route template and status class, `agent_runs_total` by outcome, `agent_tokens_total` by direction, `agent_tool_calls_total` by tool and status, and `agent_unsupported_citations_total`. Labels have small fixed sets of values and never contain a user, thread, document or question, so one client cannot create endless series. Counters live in the process and reset on restart (one worker). Per-run detail is in `/runs` and Phoenix, not here.
 
 ## Agent tools (`agent/tools.py`, all read-only)
 

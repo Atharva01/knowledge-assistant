@@ -34,6 +34,13 @@ PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling").strip().lower()
 if PDF_ENGINE not in {"docling", "docling-rs"}:  # a typo must stop the server, not quietly pick an engine
     raise ValueError(f"PDF_ENGINE must be 'docling' or 'docling-rs', not {PDF_ENGINE!r}")
 
+LOG_FORMAT = (os.environ.get("LOG_FORMAT") or "json").strip().lower()  # "json" (one object per line) or "text" (readable console)
+if LOG_FORMAT not in {"json", "text"}:
+    raise ValueError(f"LOG_FORMAT must be 'json' or 'text', not {LOG_FORMAT!r}")
+LOG_LEVEL = (os.environ.get("LOG_LEVEL") or "INFO").strip().upper()
+if LOG_LEVEL not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+    raise ValueError(f"LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, not {LOG_LEVEL!r}")
+
 # agent tools
 TOOL_MAX_K = 8  # most passages one tool call may return
 TOOL_MAX_WINDOW = 3  # most neighbouring passages read on each side of a hit
@@ -58,7 +65,12 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # l
 QUOTA_CHATS_PER_DAY = int(os.environ.get("QUOTA_CHATS_PER_DAY") or 200)  # questions one user may ask per UTC day, then 429; 0 = unlimited
 QUOTA_UPLOADS_PER_DAY = int(os.environ.get("QUOTA_UPLOADS_PER_DAY") or 30)  # PDFs one user may upload per UTC day, then 429; 0 = unlimited
 
-MAX_PENDING = int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
+# e.g. http://localhost:6006: send agent spans to a Phoenix trace UI (app/tracing.py); empty = off
+PHOENIX_COLLECTOR_ENDPOINT = os.environ.get("PHOENIX_COLLECTOR_ENDPOINT") or ""
+PHOENIX_PROJECT = os.environ.get("PHOENIX_PROJECT") or "rag-one-shot"  # the project the spans are filed under in Phoenix
+RUN_RETENTION_DAYS =int(os.environ.get("RUN_RETENTION_DAYS") or 30)  # agent run traces older than this are deleted at start-up; 0 = keep them all
+
+MAX_PENDING =int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
 
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300

@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 import httpx
 from bs4 import BeautifulSoup
+from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 
@@ -38,7 +39,22 @@ def _cap(text: str) -> str:
     return text if len(text) <= settings.TOOL_RESULT_CHARS else text[: settings.TOOL_RESULT_CHARS] + "\n[truncated]"
 
 
+def tell_recorder(name: str, data: dict) -> None:
+    """Send an event to the run's trace recorder (backend/trace.py). Outside a run (a script, a test calling a tool directly) nobody listens."""
+    try:
+        dispatch_custom_event(name, data)
+    except RuntimeError:
+        pass
+
+
+def saw(*sections: tuple[str, str]) -> None:
+    """Say which (file, section heading) pairs the model has just been shown; "" as heading means the file only. The recorder
+    checks the answer's citations against this."""
+    tell_recorder("evidence", {"sections": [list(s) for s in sections]})
+
+
 def format_chunks(docs: list[Document]) -> str:
+    saw(*((d.metadata["source"], d.metadata["headings"]) for d in docs))
     parts = [
         f"[{i}] {d.metadata['source']} | {d.metadata['headings']} | chunk {d.metadata['chunk_index']}\n{d.page_content}"
         for i, d in enumerate(docs, 1)
@@ -123,6 +139,7 @@ def get_outline(source: str) -> str:
     found = headings(path.read_text(encoding="utf-8"))
     if not found:
         return f"{source} has no section headings."
+    saw(*((source, text) for _, _, text in found))
     return _cap(f"Outline of {source}:\n" + "\n".join(f"line {n}: {text}" for n, _, text in found))
 
 
@@ -144,6 +161,7 @@ def list_documents() -> str:
         path = markdown_path(source, current_owner())
         title = next((t for _, _, t in headings(path.read_text(encoding="utf-8"))), "") if path.exists() else ""
         lines.append(f"{source} | {title or 'untitled'} | {counts[source]} passages")
+        saw((source, title))
     return _cap("\n".join(lines))
 
 
@@ -187,6 +205,7 @@ def read_section(source: str, heading: str, offset: int = 0) -> str:
     offset = max(0, offset)
     if offset >= len(text):
         return f"Section {title!r} has {len(text)} characters; offset {offset} is past the end."
+    saw((source, title))
     piece = text[offset : offset + settings.TOOL_RESULT_CHARS]
     more = offset + len(piece)
     tail = f"\n[section continues: call again with offset={more}]" if more < len(text) else ""
@@ -216,6 +235,7 @@ def grep_document(source: str, pattern: str) -> str:
     hits = [(n, line.strip()) for n, line in enumerate(md.splitlines(), 1) if rx.search(line)]
     if not hits:
         return f"No lines in {source} match {pattern!r}."
+    saw((source, ""))  # matching lines carry no heading: only the file counts as seen
     shown = hits[: settings.TOOL_MAX_MATCHES]
     out = "\n".join(f"line {n}: {t[: settings.TOOL_LINE_CHARS]}" for n, t in shown)
     if len(hits) > len(shown):

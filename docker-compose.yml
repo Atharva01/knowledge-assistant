@@ -24,7 +24,10 @@ services:
 
   app:
     image: ${APP_IMAGE:-rag-one-shot}
-    build: .
+    build:
+      context: .
+      args:
+        UV_SYNC_ARGS: ${UV_SYNC_ARGS:-}
     restart: unless-stopped
     depends_on:
       ollama-pull:
@@ -35,6 +38,7 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       SIGNUP_CLOSED: ${SIGNUP_CLOSED:-false}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}  # the app's own limit; Caddy's body cap below follows it
+      PHOENIX_COLLECTOR_ENDPOINT: ${PHOENIX_COLLECTOR_ENDPOINT:-}  # empty = no tracing; see the phoenix service below
       FORWARDED_ALLOW_IPS: 172.29.250.2  # Caddy's address below: the only sender whose X-Forwarded-For uvicorn believes
     volumes:
       - ${DATA_ROOT:-./data}/app:/data  # on a Linux host this folder must be owned by uid 1000 (the image's user)
@@ -58,6 +62,21 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ${DATA_ROOT:-./data}/caddy:/data  # certificates: keep them across restarts or Let's Encrypt rate limits bite
+
+  # Optional trace UI for the agent, off by default. It receives the full prompts and passages of every run, so it only listens on this
+  # machine's localhost and Caddy does not proxy it (reach it over an SSH tunnel on a server). To use it:
+  #   UV_SYNC_ARGS="--extra tracing" PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006 docker compose --profile tracing up --build
+  # then open http://localhost:6006. OPENINFERENCE_HIDE_INPUTS=true / OPENINFERENCE_HIDE_OUTPUTS=true on the app keep the content out of it.
+  phoenix:
+    profiles: [tracing]
+    image: arizephoenix/phoenix:version-21.0.0
+    restart: unless-stopped
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+    ports:
+      - "127.0.0.1:6006:6006"
+    volumes:
+      - ${DATA_ROOT:-./data}/phoenix:/mnt/data
 
 # An explicit subnet, so Caddy can have a fixed address. If it clashes with a network you already use, change both 172.29.250.x values together.
 networks:

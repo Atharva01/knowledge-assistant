@@ -1,9 +1,11 @@
 import sys
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
+from langchain_core.runnables import RunnableConfig
 from langchain_deepseek import ChatDeepSeek
 
 from app import settings
@@ -40,11 +42,16 @@ def build_prompt(query: str, chunks: list[Document]) -> list[tuple[str, str]]:
     return [("system", SYSTEM), ("human", f"Context:\n{context}\n\nQuestion: {query}")]
 
 
-def answer(query: str, owner: int | None = None) -> Answer:
+def answer(query: str, owner: int | None = None, recorder=None) -> Answer:
+    """`recorder` (backend/trace.py) is optional: given one, the search and the model call are written to the run's trace."""
+    started = time.perf_counter()
     chunks = retrieve(query, owner=owner)
+    if recorder:
+        recorder.note_prefetch(round((time.perf_counter() - started) * 1000), [str(d.id) for d in chunks])
     if not chunks:  # empty store: no LLM call
         return Answer(NOT_FOUND, [])
-    return Answer(get_llm().invoke(build_prompt(query, chunks)).text, chunks)
+    config: RunnableConfig | None = {"callbacks": [recorder]} if recorder else None
+    return Answer(get_llm().invoke(build_prompt(query, chunks), config=config).text, chunks)
 
 
 if __name__ == "__main__":  # python -m app.inference "question"

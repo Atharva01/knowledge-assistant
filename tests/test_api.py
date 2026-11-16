@@ -24,7 +24,7 @@ def test_health():
 
 
 def test_ask_returns_answer_and_sources(monkeypatch):
-    monkeypatch.setattr(inference, "answer", lambda q, owner=None: inference.Answer("It is 42 [1].", [chunk(0)]))
+    monkeypatch.setattr(inference, "answer", lambda q, owner=None, recorder=None: inference.Answer("It is 42 [1].", [chunk(0)]))
     r = client.post("/ask", json={"question": "meaning?"})
     assert r.status_code == 200
     assert r.json() == {
