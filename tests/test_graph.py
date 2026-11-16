@@ -54,6 +54,7 @@ def test_tool_loop_then_answer(store, fake_rerank, tmp_path):
 
 def test_tool_call_limit_stops_the_loop(store, fake_rerank, tmp_path, monkeypatch):
     monkeypatch.setattr(graph.settings, "AGENT_TOOL_CALLS", 2)
+    monkeypatch.setattr(graph.settings, "AGENT_SUBAGENTS", False)  # with sub-agents on, the lead's budget is AGENT_TOOL_CALLS plus AGENT_SUBAGENT_CALLS
     add_doc(store)
     calls = [call("grep_document", source="a.pdf", pattern=f"p{i}" + "x" * i) for i in range(4)]
     model = ScriptedModel(replies=[*calls, AIMessage(content="giving up")])
