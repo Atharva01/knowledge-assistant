@@ -2,7 +2,19 @@
 import pytest
 from langchain_core.documents import Document
 
-from app import vectorstore
+from app import settings, vectorstore
+
+
+@pytest.fixture(params=["chroma", "qdrant"])
+def store(request, store, monkeypatch):
+    """The same contract on both databases (Qdrant here is its in-memory mode: no server needed). Overrides conftest's `store`."""
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", request.param)
+    monkeypatch.setattr(settings, "QDRANT_URL", "")
+    vectorstore._qdrant_client.cache_clear()
+    vectorstore.get_vector_store.cache_clear()
+    yield vectorstore.get_vector_store()
+    vectorstore.get_vector_store.cache_clear()
+    vectorstore._qdrant_client.cache_clear()
 
 
 def chunk(source="a.pdf", doc_hash="h1", i=0, n=1, text="needle"):
@@ -78,3 +90,31 @@ def test_ping_succeeds_on_a_working_store(store):
 def test_a_chunk_without_an_id_is_refused(store):
     with pytest.raises(ValueError, match="needs an id"):
         store.add([Document(page_content="x", metadata={"doc_hash": "h", "source": "a.pdf", "headings": "", "chunk_index": 0, "n_chunks": 1})])
+
+
+def import_settings(**env):
+    """Import app.settings in a fresh interpreter with these environment variables (it reads them once, at import)."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(settings.__file__).resolve().parent.parent
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("VECTOR_", "QDRANT_"))}
+    return subprocess.run([sys.executable, "-c", "import app.settings"], cwd=root, env={**clean, **env}, capture_output=True, text=True)
+
+
+def test_a_mistyped_backend_stops_the_server():
+    result = import_settings(VECTOR_BACKEND="qdrnat")
+    assert result.returncode != 0 and "VECTOR_BACKEND must be" in result.stderr
+
+
+def test_qdrant_without_an_api_key_stops_the_server():
+    result = import_settings(VECTOR_BACKEND="qdrant", QDRANT_URL="http://qdrant:6333")
+    assert result.returncode != 0 and "QDRANT_API_KEY must be set" in result.stderr
+
+
+def test_qdrant_with_a_key_or_in_memory_starts():
+    assert import_settings(VECTOR_BACKEND="qdrant", QDRANT_URL="http://qdrant:6333", QDRANT_API_KEY="k" * 32).returncode == 0
+    assert import_settings(VECTOR_BACKEND="qdrant").returncode == 0  # no URL = in-memory, for tests
+    assert import_settings().returncode == 0  # default: chroma
