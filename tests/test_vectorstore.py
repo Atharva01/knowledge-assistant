@@ -1,18 +1,35 @@
 """The VectorStore contract: what the rest of the app relies on, whichever database is behind it."""
+import os
+import uuid
+
 import pytest
 from langchain_core.documents import Document
+from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from app import settings, vectorstore
+
+# Set both to run the Qdrant half of the contract against a real server instead of the in-memory mode, e.g.
+#   QDRANT_TEST_URL=http://127.0.0.1:6333 QDRANT_TEST_KEY=... pytest tests/test_vectorstore.py
+REAL_URL, REAL_KEY = os.environ.get("QDRANT_TEST_URL", ""), os.environ.get("QDRANT_TEST_KEY", "")
+real_server = pytest.mark.skipif(not REAL_URL, reason="needs QDRANT_TEST_URL (a running Qdrant server)")
 
 
 @pytest.fixture(params=["chroma", "qdrant"])
 def store(request, store, monkeypatch):
-    """The same contract on both databases (Qdrant here is its in-memory mode: no server needed). Overrides conftest's `store`."""
+    """The same contract on both databases (Qdrant here is its in-memory mode unless QDRANT_TEST_URL is set). Overrides conftest's `store`."""
     monkeypatch.setattr(settings, "VECTOR_BACKEND", request.param)
-    monkeypatch.setattr(settings, "QDRANT_URL", "")
+    monkeypatch.setattr(settings, "QDRANT_URL", REAL_URL)
+    monkeypatch.setattr(settings, "QDRANT_API_KEY", REAL_KEY)
+    prefix = f"t{uuid.uuid4().hex[:8]}"  # a real server keeps its collections: every test gets names of its own and removes them
+    monkeypatch.setattr(settings, "COLLECTION", prefix)
     vectorstore._qdrant_client.cache_clear()
     vectorstore.get_vector_store.cache_clear()
     yield vectorstore.get_vector_store()
+    if request.param == "qdrant" and REAL_URL:
+        client = vectorstore._qdrant_client()
+        for c in client.get_collections().collections:
+            if c.name.startswith(prefix):
+                client.delete_collection(c.name)
     vectorstore.get_vector_store.cache_clear()
     vectorstore._qdrant_client.cache_clear()
 
@@ -118,3 +135,53 @@ def test_qdrant_with_a_key_or_in_memory_starts():
     assert import_settings(VECTOR_BACKEND="qdrant", QDRANT_URL="http://qdrant:6333", QDRANT_API_KEY="k" * 32).returncode == 0
     assert import_settings(VECTOR_BACKEND="qdrant").returncode == 0  # no URL = in-memory, for tests
     assert import_settings().returncode == 0  # default: chroma
+
+
+@real_server
+def test_a_real_server_refuses_a_wrong_key_and_a_missing_key(monkeypatch):
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "qdrant")
+    monkeypatch.setattr(settings, "QDRANT_URL", REAL_URL)
+    for key in ("wrong-key-wrong-key-wrong-key-1234", ""):
+        monkeypatch.setattr(settings, "QDRANT_API_KEY", key)
+        vectorstore._qdrant_client.cache_clear()
+        vectorstore.get_vector_store.cache_clear()
+        with pytest.raises(Exception):  # noqa: B017  # the client's own error class differs between versions
+            vectorstore.get_vector_store().ping()
+    vectorstore._qdrant_client.cache_clear()
+    vectorstore.get_vector_store.cache_clear()
+
+
+@real_server
+def test_a_real_server_gets_indexes_on_source_and_doc_hash(store, monkeypatch):
+    if not isinstance(store, vectorstore.QdrantStore):
+        pytest.skip("Qdrant half only")
+    store.add([chunk()])
+    schema = vectorstore._qdrant_client().get_collection(store._name).payload_schema
+    assert {"source", "doc_hash"} <= set(schema)
+
+
+@real_server
+def test_two_stores_creating_the_same_collection_at_once_both_work(monkeypatch):
+    import threading
+
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "qdrant")
+    monkeypatch.setattr(settings, "QDRANT_URL", REAL_URL)
+    monkeypatch.setattr(settings, "QDRANT_API_KEY", REAL_KEY)
+    monkeypatch.setattr(settings, "COLLECTION", f"t{uuid.uuid4().hex[:8]}")
+    monkeypatch.setattr(vectorstore, "get_embeddings", lambda: DeterministicFakeEmbedding(size=16))
+    vectorstore._qdrant_client.cache_clear()
+    stores = [vectorstore.QdrantStore(vectorstore.collection_name(1), vectorstore._qdrant_client()) for _ in range(6)]
+    errors = []
+
+    def write(i, s):
+        try:
+            s.add([chunk(doc_hash=f"h{i}")])
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write, args=(i, s)) for i, s in enumerate(stores)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert errors == [] and stores[0].count() == 6
+    vectorstore._qdrant_client().delete_collection(vectorstore.collection_name(1))
+    vectorstore._qdrant_client.cache_clear()
