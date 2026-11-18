@@ -147,11 +147,27 @@ jobs:
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
             --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
+  # The same offline suite with Qdrant (its in-memory mode, no server) behind the VectorStore instead of Chroma.
+  test-qdrant:
+    name: Tests on Qdrant
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: uv run pytest --no-cov
+        env:
+          VECTOR_BACKEND: qdrant
+
   # One check to require in branch protection instead of listing every job above.
   ci-ok:
     name: CI passed
     if: always()
-    needs: [branch-guard, test, quality, lockfile, frontend, terraform, shell]
+    needs: [branch-guard, test, test-qdrant, quality, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded

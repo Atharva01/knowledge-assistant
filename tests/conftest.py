@@ -96,14 +96,16 @@ def _tmp_docs_dirs(tmp_path, monkeypatch):
 
 
 def _tmp_store(tmp_path, monkeypatch, embeddings):
-    """Point the app at a throwaway Chroma dir; never touch the real chroma_db/."""
+    """Point the app at a throwaway Chroma dir (or, with VECTOR_BACKEND=qdrant, a private in-memory Qdrant); never touch the real chroma_db/."""
     monkeypatch.setattr(settings, "CHROMA_PATH", str(tmp_path / "chroma"))
     if embeddings is not None:
         monkeypatch.setattr(vectorstore, "get_embeddings", lambda: embeddings)
+    vectorstore._qdrant_client.cache_clear()  # a fresh in-memory Qdrant for every test (used when VECTOR_BACKEND=qdrant)
     vectorstore.get_vector_store.cache_clear()
     store = vectorstore.get_vector_store()
     yield store
     vectorstore.get_vector_store.cache_clear()
+    vectorstore._qdrant_client.cache_clear()
     store.close()  # release the database's file handles (matters on Windows)
     gc.collect()
 

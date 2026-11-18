@@ -28,6 +28,15 @@ MARKDOWN_DIR = DATA / "docs" / "processed"  # cleaned Docling markdown, one <pdf
 CHROMA_PATH = str(DATA / "chroma_db")  # absolute, so it doesn't depend on the working directory
 COLLECTION = "docs"
 
+# vector database: "chroma" (local folder, one writer) or "qdrant" (a server over plain REST/HTTP, see docs/designs/qdrant-implementation-plan.md)
+VECTOR_BACKEND = (os.environ.get("VECTOR_BACKEND") or "chroma").strip().lower()
+if VECTOR_BACKEND not in {"chroma", "qdrant"}:  # a typo must stop the server, not quietly pick a database
+    raise ValueError(f"VECTOR_BACKEND must be 'chroma' or 'qdrant', not {VECTOR_BACKEND!r}")
+QDRANT_URL = (os.environ.get("QDRANT_URL") or "").strip()  # e.g. http://qdrant:6333; empty = a private in-memory database, for tests only
+QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or ""  # sent in the api-key header; the server needs the same value
+if VECTOR_BACKEND == "qdrant" and QDRANT_URL and not QDRANT_API_KEY:  # an open database must stop the server, not run quietly
+    raise ValueError("QDRANT_API_KEY must be set when VECTOR_BACKEND is 'qdrant' and QDRANT_URL points at a server")
+
 # PDF -> markdown engine: "docling" (Python, the default) or "docling-rs" (Rust port, about 5x faster warm, see rust/README.md).
 # Needs `uv sync --extra rust` and a one-time `python -m app.fetch_rust_models`. Unset or empty means "docling".
 PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling").strip().lower()
