@@ -41,7 +41,7 @@ def migrate(chroma_path: str, qdrant: QdrantClient, out=print) -> bool:
     chroma = chromadb.PersistentClient(chroma_path)
     names = collection_names(chroma)
     if not names:
-        out("no collections to copy")
+        out(f"no collections to copy in {chroma_path} (wrong DATA_DIR?)")
         return True
     ok = True
     for name in names:

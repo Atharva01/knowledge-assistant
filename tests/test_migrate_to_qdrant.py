@@ -84,7 +84,7 @@ def test_extra_chunks_already_in_qdrant_are_reported_not_hidden(chroma_dir):
 
 def test_an_empty_chroma_folder_is_fine(chroma_dir):
     lines = []
-    assert migrate.migrate(chroma_dir, QdrantClient(":memory:"), lines.append) is True and lines == ["no collections to copy"]
+    assert migrate.migrate(chroma_dir, QdrantClient(":memory:"), lines.append) is True and lines[0].startswith("no collections to copy in ")
 
 
 def test_the_command_refuses_to_copy_into_an_in_memory_database(chroma_dir, monkeypatch):
