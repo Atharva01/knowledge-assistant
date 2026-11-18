@@ -161,10 +161,16 @@ class QdrantStore(VectorStore):
         return Document(id=payload[_CHUNK_ID], page_content=payload.get(_TEXT, "") if with_text else "", metadata=meta)
 
     def add(self, chunks: list[Document]) -> None:
+        _check_ids(chunks)
+        if not chunks:
+            return
+        self.add_embedded(chunks, get_embeddings().embed_documents([c.page_content for c in chunks]))
+
+    def add_embedded(self, chunks: list[Document], vectors: list[list[float]]) -> None:
+        """Store chunks whose vectors are already computed (the migration from Chroma copies them: nothing is embedded again)."""
         ids = _check_ids(chunks)
         if not chunks:
             return
-        vectors = get_embeddings().embed_documents([c.page_content for c in chunks])
         self._ensure(len(vectors[0]))
         points = [
             models.PointStruct(id=_point_id(i), vector=v, payload={**c.metadata, _TEXT: c.page_content, _CHUNK_ID: i})
