@@ -95,22 +95,22 @@ def test_serialize_without_headings():
 
 def test_ingest_is_idempotent_and_skips_conversion(store, pdf, pipeline, monkeypatch):
     assert ingest.ingest(pdf) == 70
-    assert len(store.get()["ids"]) == 70
+    assert store.count() == 70
 
     def boom(path):
         raise AssertionError("second run must not convert")
 
     monkeypatch.setattr(ingest, "convert", boom)
     assert ingest.ingest(pdf) is None
-    assert len(store.get()["ids"]) == 70
+    assert store.count() == 70
 
 
 def test_partial_ingest_is_retried(store, pdf, pipeline):
     ingest.ingest(pdf)
-    store.delete(ids=[store.get(limit=1)["ids"][0]])  # simulate a crash that lost a chunk
+    store.delete_ids([store.scan()[0].id])  # simulate a crash that lost a chunk
     assert not ingest.already_ingested(ingest.fingerprint(pdf))
     assert ingest.ingest(pdf) == 70
-    assert len(store.get()["ids"]) == 70
+    assert store.count() == 70
 
 
 def test_ingest_writes_markdown_file_and_skip_keeps_it(store, pdf, pipeline):
@@ -125,7 +125,7 @@ def test_missing_markdown_is_restored_without_reembedding(store, pdf, pipeline, 
     ingest.ingest(pdf)
     path = ingest.markdown_path("a.pdf")
     path.unlink()  # e.g. a document ingested before markdown was stored
-    monkeypatch.setattr(store, "add_documents", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not re-embed")))
+    monkeypatch.setattr(store, "add", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not re-embed")))
     assert ingest.ingest(pdf) is None  # nothing new ingested...
     assert path.read_text(encoding="utf-8") == "# Intro\n\nstub markdown"  # ...but the file is back
 

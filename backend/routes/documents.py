@@ -135,7 +135,7 @@ def record(db: Session, user_id: int, doc_hash: str, source: str, status: str, e
 
 @router.get("", response_model=list[DocumentOut])
 def list_documents(user: User = Depends(current_user)) -> list[DocumentOut]:
-    rows = get_vector_store(user.id).get(include=["metadatas"])["metadatas"]
+    rows = [d.metadata for d in get_vector_store(user.id).scan()]
     docs = {m["doc_hash"]: DocumentOut(doc_hash=m["doc_hash"], source=m["source"], n_chunks=m["n_chunks"]) for m in rows}
     return sorted(docs.values(), key=lambda d: d.source)
 
@@ -192,11 +192,11 @@ def list_jobs(db: Session = Depends(get_db), user: User = Depends(current_user))
 def delete_document(doc_hash: str, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
     store = get_vector_store(user.id)  # only this user's collection is searched: another user's hash is simply "no such document"
     with _ingest_lock:
-        rows = store.get(where={"doc_hash": doc_hash}, limit=1, include=["metadatas"])
-        if not rows["ids"]:
+        rows = store.scan(doc_hash=doc_hash)
+        if not rows:
             raise HTTPException(404, "no such document")
-        store.delete(where={"doc_hash": doc_hash})
-        ingest.markdown_path(rows["metadatas"][0]["source"], user.id).unlink(missing_ok=True)  # the raw PDF is kept on purpose
+        store.delete(doc_hash)
+        ingest.markdown_path(rows[0].metadata["source"], user.id).unlink(missing_ok=True)  # the raw PDF is kept on purpose
     if row := db.scalar(select(Document).where(Document.user_id == user.id, Document.doc_hash == doc_hash)):
         db.delete(row)
         db.commit()

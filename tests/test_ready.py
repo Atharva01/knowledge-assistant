@@ -28,20 +28,20 @@ def all_up(store, monkeypatch):
 def test_ready_when_everything_is_up(all_up):
     r = client.get("/ready")
     assert r.status_code == 200
-    assert r.json() == {"status": "ready", "checks": {"database": "ok", "chroma": "ok", "ollama": "ok", "agent": "ok"}}
+    assert r.json() == {"status": "ready", "checks": {"database": "ok", "vectors": "ok", "ollama": "ok", "agent": "ok"}}
 
 
 def test_a_down_dependency_gives_503_naming_only_which_one(all_up, monkeypatch, caplog):
     def boom():
         raise ConnectionError("http://secret-host:11434 refused")
 
-    monkeypatch.setattr(ready, "check_chroma", boom)
+    monkeypatch.setattr(ready, "check_vectors", boom)
     r = client.get("/ready")
     assert r.status_code == 503 and r.json()["status"] == "not_ready"
-    assert r.json()["checks"] == {"database": "ok", "chroma": "fail", "ollama": "ok", "agent": "ok"}
+    assert r.json()["checks"] == {"database": "ok", "vectors": "fail", "ollama": "ok", "agent": "ok"}
     assert "secret-host" not in r.text
     (line,) = [x for x in caplog.records if x.getMessage() == "readiness check failed"]
-    assert (line.check, line.error_type) == ("chroma", "ConnectionError") and "secret-host" not in line.getMessage()
+    assert (line.check, line.error_type) == ("vectors", "ConnectionError") and "secret-host" not in line.getMessage()
 
 
 def test_unreachable_ollama_fails(all_up, monkeypatch):

@@ -125,6 +125,7 @@ jobs:
       - name: docker-compose.yml is valid (config only, no image is built)
         env:
           JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
+          QDRANT_API_KEY: ci-only-key-ci-only-key-ci-only-key
         run: docker compose config --quiet
 
   audit:
@@ -147,11 +148,40 @@ jobs:
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
             --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
+  # The same offline suite with Qdrant (its in-memory mode, no server) behind the VectorStore instead of Chroma.
+  test-qdrant:
+    name: Tests on Qdrant
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.2  # keep in step with docker-compose.yml
+        ports: ["6333:6333"]
+        env:
+          QDRANT__SERVICE__API_KEY: ci-only-key-ci-only-key-ci-only-key
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: uv run pytest --no-cov
+        env:
+          VECTOR_BACKEND: qdrant
+      # The store contract once more against a real server: API key enforced, indexes, concurrent writers to a new collection.
+      - name: Wait for the Qdrant server
+        run: for i in $(seq 1 30); do curl -sf http://localhost:6333/readyz && exit 0; sleep 2; done; exit 1
+      - run: uv run pytest tests/test_vectorstore.py --no-cov
+        env:
+          QDRANT_TEST_URL: http://localhost:6333
+          QDRANT_TEST_KEY: ci-only-key-ci-only-key-ci-only-key
+
   # One check to require in branch protection instead of listing every job above.
   ci-ok:
     name: CI passed
     if: always()
-    needs: [branch-guard, test, quality, lockfile, frontend, terraform, shell]
+    needs: [branch-guard, test, test-qdrant, quality, lockfile, frontend, terraform, shell]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs succeeded

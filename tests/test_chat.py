@@ -41,7 +41,7 @@ def _no_agent_left_behind():
 
 
 def test_chat_streams_the_agent_run_in_order(user_store, fake_rerank):
-    user_store.add_documents([Document(id="a:0", page_content="needle", metadata={
+    user_store.add([Document(id="a:0", page_content="needle", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     install(ScriptedModel(replies=[AIMessage(content="the answer")]))
     evs = events("question?")
@@ -55,7 +55,7 @@ def test_chat_streams_the_agent_run_in_order(user_store, fake_rerank):
 
 
 def test_tool_calls_are_streamed(user_store, fake_rerank):
-    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+    user_store.add([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
     install(ScriptedModel(replies=[call, AIMessage(content="done")]))
@@ -103,7 +103,7 @@ def test_chat_records_the_thread_once_and_lists_it(store, fake_rerank):
 
 
 def test_thread_history_returns_questions_and_answers_only(user_store, fake_rerank):
-    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+    user_store.add([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
     install(ScriptedModel(replies=[call, AIMessage(content="first answer"), AIMessage(content="second answer")]))

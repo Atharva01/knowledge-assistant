@@ -19,7 +19,7 @@ mkdir -p /data
 UUID=$(blkid -s UUID -o value "$DEV")
 grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /data xfs defaults,nofail 0 2" >> /etc/fstab
 mount -a
-mkdir -p /data/app /data/ollama /data/caddy
+mkdir -p /data/app /data/ollama /data/caddy /data/qdrant
 chown 1000:1000 /data/app   # uid 1000 = the user inside the app image
 
 # ---- the stack ----
@@ -37,6 +37,8 @@ umask 077
 cat > .env <<ENV
 JWT_SECRET=$(get ${jwt_param})
 DEEPSEEK_API_KEY=$(get ${deepseek_param})
+QDRANT_API_KEY=$(get ${qdrant_param})
+VECTOR_BACKEND=${vector_backend}
 SIGNUP_CLOSED=${signup_closed}
 DOMAIN=${domain}
 APP_IMAGE=${app_image}

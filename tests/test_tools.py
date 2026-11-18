@@ -6,7 +6,7 @@ from app import ingest, settings
 
 def add(store, source, i, text, headings="Sec", doc_hash=None):
     h = doc_hash or source
-    store.add_documents([Document(
+    store.add([Document(
         id=f"{h}:{i}", page_content=text,
         metadata={"doc_hash": h, "source": source, "headings": headings, "chunk_index": i, "n_chunks": 9},
     )])

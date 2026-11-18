@@ -1,4 +1,4 @@
-# Local:   docker compose up --build         (then open http://localhost, needs a .env with JWT_SECRET)
+# Local:   docker compose up --build         (then open http://localhost, needs a .env with JWT_SECRET and QDRANT_API_KEY)
 # On AWS:  the same file, with APP_IMAGE pointing at ECR and DATA_ROOT=/data (set in /opt/app/.env by terraform/)
 services:
   ollama:
@@ -22,6 +22,16 @@ services:
     entrypoint: ["ollama", "pull", "nomic-embed-text:v1.5"]  # keep in step with EMBED_MODEL in app/settings.py
     restart: "no"
 
+  # The vector database (Rust), used when VECTOR_BACKEND=qdrant. Only the app talks to it, over plain REST/HTTP on port 6333, and no port is
+  # published: it is reachable from this compose network only. The API key keeps anything else on that network out. No TLS inside the host.
+  qdrant:
+    image: qdrant/qdrant:v1.20.2  # same minor version as the qdrant-client in uv.lock
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env (32+ random characters)}
+    volumes:
+      - ${DATA_ROOT:-./data}/qdrant:/qdrant/storage
+
   app:
     image: ${APP_IMAGE:-rag-one-shot}
     build:
@@ -32,8 +42,14 @@ services:
     depends_on:
       ollama-pull:
         condition: service_completed_successfully
+      qdrant:
+        condition: service_started
     environment:
       OLLAMA_HOST: http://ollama:11434
+      # chroma (the default) until the data is copied with `python -m backend.migrate_to_qdrant`; then set VECTOR_BACKEND=qdrant in .env
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-chroma}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env (32+ random characters)}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (32+ random characters)}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       SIGNUP_CLOSED: ${SIGNUP_CLOSED:-false}

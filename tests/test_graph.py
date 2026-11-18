@@ -13,7 +13,7 @@ def call(name, **args):
 
 
 def add_doc(store):
-    store.add_documents([Document(
+    store.add([Document(
         id="a:0", page_content="needle needle: TTFB 219ms",
         metadata={"doc_hash": "a", "source": "a.pdf", "headings": "4.4 TTS", "chunk_index": 0, "n_chunks": 1},
     )])

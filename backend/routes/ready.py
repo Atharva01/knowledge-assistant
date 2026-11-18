@@ -1,5 +1,5 @@
 """GET /ready: can this process do its job right now? Unlike /health (the process is alive, always "ok"), it checks what a question
-needs: the SQL database, the Chroma store, Ollama with the embedding model pulled, and the agent built at start-up. 200 when all
+needs: the SQL database, the vector database (Chroma or Qdrant), Ollama with the embedding model pulled, and the agent built at start-up. 200 when all
 pass, 503 when one fails; each check says only "ok" or "fail" (the reason goes to the log as an exception class), so a probe
 learns which dependency is down and nothing more. No login, so a platform health probe can call it."""
 import logging
@@ -23,8 +23,8 @@ def check_database(factory: sessionmaker) -> None:
         db.execute(text("SELECT 1"))
 
 
-def check_chroma() -> None:
-    get_vector_store().get(limit=1)
+def check_vectors() -> None:
+    get_vector_store().ping()
 
 
 def check_ollama() -> None:
@@ -40,7 +40,7 @@ def check_agent(request: Request) -> None:
 
 @router.get("/ready")
 def ready(request: Request, factory: sessionmaker = Depends(get_session_factory)) -> JSONResponse:
-    checks = {"database": lambda: check_database(factory), "chroma": check_chroma, "ollama": check_ollama, "agent": lambda: check_agent(request)}
+    checks = {"database": lambda: check_database(factory), "vectors": check_vectors, "ollama": check_ollama, "agent": lambda: check_agent(request)}
     results = {}
     for name, check in checks.items():
         try:

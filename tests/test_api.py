@@ -46,7 +46,7 @@ def test_ask_llm_failure_is_502(monkeypatch):
 
 
 def test_documents_list_and_delete(user_store):
-    user_store.add_documents([chunk(0), chunk(1), chunk(0, "b.pdf", "h2", 1)])
+    user_store.add([chunk(0), chunk(1), chunk(0, "b.pdf", "h2", 1)])
     docs = client.get("/documents").json()
     assert docs == [
         {"doc_hash": "h1", "source": "a.pdf", "n_chunks": 2},
@@ -113,7 +113,7 @@ def test_chunked_upload_over_the_limit_is_413_before_the_route_runs(monkeypatch)
 
 
 def test_delete_removes_stored_markdown(user_store, tester):
-    user_store.add_documents([chunk(0, doc_hash="h9", n=1)])
+    user_store.add([chunk(0, doc_hash="h9", n=1)])
     md = ingest.markdown_path("a.pdf", tester.id)  # chunk() defaults to source a.pdf
     md.parent.mkdir(parents=True), md.write_text("# x", encoding="utf-8")
     assert client.delete("/documents/h9").status_code == 204
@@ -128,7 +128,7 @@ def test_upload_records_status_and_delete_removes_the_row(_tmp_db, user_store, t
         row = db.scalars(select(DocumentRow).where(DocumentRow.user_id == tester.id)).one()
         assert (row.source, row.status, row.error) == ("a.pdf", "ingested", None)
         doc_hash = row.doc_hash
-    user_store.add_documents([chunk(0, doc_hash=doc_hash, n=1)])
+    user_store.add([chunk(0, doc_hash=doc_hash, n=1)])
     assert client.delete(f"/documents/{doc_hash}").status_code == 204
     with _tmp_db() as db:
         assert db.scalars(select(DocumentRow)).all() == []

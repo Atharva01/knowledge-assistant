@@ -17,7 +17,7 @@ def call(name, id="c1", **args):
 
 
 def add_paper(owner, source="a.pdf", text="TTFB 219ms"):
-    vectorstore.get_vector_store(owner).add_documents([Document(
+    vectorstore.get_vector_store(owner).add([Document(
         id=f"{source}:0", page_content=f"needle {text}",
         metadata={"doc_hash": source, "source": source, "headings": "4.4 TTS", "chunk_index": 0, "n_chunks": 1})])
     path = ingest.markdown_path(source, owner)
