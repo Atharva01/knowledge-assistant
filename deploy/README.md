@@ -48,7 +48,8 @@ The stack also starts a `qdrant` container (a vector database written in Rust). 
 - Only the app talks to it, over plain REST/HTTP on port 6333 inside the compose network. No port is published. The app sends an API key (`QDRANT_API_KEY`) that Terraform generates and keeps in SSM (`/rag-one-shot/qdrant-api-key`), like the JWT secret. There is no TLS inside the host; add it before Qdrant ever runs on another machine.
 - Its data lives in `/data/qdrant` on the data disk.
 - To switch: stop the app, copy the data with `python -m backend.migrate_to_qdrant` (added in a later PR of this series), set `vector_backend = "qdrant"` and `apply`. Switching before the copy leaves users with empty libraries until you switch back.
-- Not tested on a real server yet: the container start, the key being enforced, restarts keeping data, and whether an EBS snapshot restores Qdrant cleanly. Check the memory use on a small instance too.
+- Checked on a real server (Docker Desktop on Windows, `qdrant/qdrant:v1.20.2`): a missing or wrong key gets 401 and the right key works; `/readyz` answers without a key (so the app's `/ready` uses an authenticated call instead); data survives deleting and recreating the container when a volume is mounted; the compose service starts with the key and publishes no port; the store contract passes; six writers creating the same new collection at once all succeed (the first version failed 4 of 6 with a 500 until writes were retried).
+- Not checked: an EBS snapshot restoring Qdrant cleanly, its memory use on a small instance, a Linux host, and `terraform apply`.
 
 ## Limits to know about
 
