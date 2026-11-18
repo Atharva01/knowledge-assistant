@@ -42,7 +42,7 @@ Rules (same as the hardening tree):
 - [ ] T3: settings in `app/settings.py`: `AGENT_SUBAGENTS` (false), `AGENT_SUBAGENT_CALLS` (6), `AGENT_SUBAGENT_TOOL_CALLS` (4), `SUBAGENT_MAX_CHARS` (2500).
 - [ ] T4: `agent/subagent.py`: `paper_tools(source)` with the source fixed in a closure; async `read_paper` tool that validates the source, builds the inner config with the parent's `user_id`, callbacks and `metadata={"subagent": ...}`, caps the result, and returns `reader failed (<Class>)` on error.
 - [ ] T5: wire it in `agent/graph.py` behind the setting: tool list, per-tool limit, lead limit raised, two prompt sentences only when on. Setting off must stay identical to today.
-- [ ] T7: `backend/trace.py`: store `metadata["subagent"]` in `detail` of llm and tool steps (no migration).
+- [x] T7: `backend/trace.py`: store `metadata["subagent"]` in `detail` of llm and tool steps (no migration).
 
 ## Phase 3: Tests (`tests/test_subagent.py`, committed on `feat/subagents-core`; the trace test on `feat/subagents-trace`)
 
