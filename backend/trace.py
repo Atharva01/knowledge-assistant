@@ -86,6 +86,11 @@ def tidy(factory: sessionmaker, keep_days: int) -> None:
         db.commit()
 
 
+def _via(metadata: dict) -> dict | None:
+    """A step made inside a sub-agent carries its name in the run metadata (set by the tool that started it); mark it in `detail`."""
+    return {"subagent": str(metadata["subagent"])[:64]} if metadata.get("subagent") else None
+
+
 class RunRecorder(AsyncCallbackHandler):
     def __init__(self, factory: sessionmaker, run_id: str, said: str = ""):
         self.factory, self.run_id = factory, run_id
@@ -126,7 +131,7 @@ class RunRecorder(AsyncCallbackHandler):
     async def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kwargs):
         metadata = metadata or {}
         summarizing = str(metadata.get("langgraph_node", "")).startswith("SummarizationMiddleware")
-        self._begin(run_id, "summarize" if summarizing else "llm", metadata.get("ls_model_name") or "unknown")
+        self._begin(run_id, "summarize" if summarizing else "llm", metadata.get("ls_model_name") or "unknown", detail=_via(metadata))
 
     async def on_llm_end(self, response, *, run_id, **kwargs):
         generations = response.generations[0] if response.generations else []
@@ -138,9 +143,9 @@ class RunRecorder(AsyncCallbackHandler):
 
     async def on_tool_start(self, serialized, input_str, *, run_id, **kwargs):
         name = serialized.get("name") or "unknown"
-        detail = None
+        detail = _via(kwargs.get("metadata") or {})
         if name == "web_fetch":
-            detail = {"url_origin": url_origin(str((kwargs.get("inputs") or {}).get("url", "")), self.said, self.context)}
+            detail = (detail or {}) | {"url_origin": url_origin(str((kwargs.get("inputs") or {}).get("url", "")), self.said, self.context)}
         self._begin(run_id, "tool", name, args=str(input_str)[:ARGS_MAX], detail=detail)
 
     async def on_tool_end(self, output, *, run_id, **kwargs):
