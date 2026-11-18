@@ -1,3 +1,5 @@
+from functools import cache
+
 from langchain_ollama import OllamaEmbeddings
 
 from app import settings
@@ -17,7 +19,9 @@ class NomicEmbeddings(OllamaEmbeddings):
         return super().embed_documents([f"search_query: {text}"])[0]
 
 
+@cache
 def get_embeddings() -> NomicEmbeddings:
+    """One client per process: a new one for every call costs a new HTTP connection each time (measured: ~0.5 s per Qdrant search)."""
     return NomicEmbeddings(
         model=settings.EMBED_MODEL,
         num_ctx=settings.EMBED_NUM_CTX,  # Ollama's default is 2048 and silently truncates; make it explicit
