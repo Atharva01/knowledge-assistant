@@ -36,15 +36,15 @@ def act_as(user):
 
 
 def test_each_user_lists_only_their_own_documents(user_store, tester, other):
-    user_store.add_documents([chunk("mine.pdf", "h1")])
-    vectorstore.get_vector_store(other.id).add_documents([chunk("theirs.pdf", "h2")])
+    user_store.add([chunk("mine.pdf", "h1")])
+    vectorstore.get_vector_store(other.id).add([chunk("theirs.pdf", "h2")])
     assert [d["source"] for d in client.get("/documents").json()] == ["mine.pdf"]
     act_as(other)
     assert [d["source"] for d in client.get("/documents").json()] == ["theirs.pdf"]
 
 
 def test_a_user_cannot_delete_someone_elses_document(user_store, tester, other):
-    user_store.add_documents([chunk("mine.pdf", "h1")])
+    user_store.add([chunk("mine.pdf", "h1")])
     act_as(other)
     assert client.delete("/documents/h1").status_code == 404
     act_as(tester)
@@ -52,7 +52,7 @@ def test_a_user_cannot_delete_someone_elses_document(user_store, tester, other):
 
 
 def test_new_user_starts_with_an_empty_library_and_legacy_documents_are_hidden(store, user_store, other):
-    store.add_documents([chunk("legacy.pdf")])  # the old shared collection
+    store.add([chunk("legacy.pdf")])  # the old shared collection
     act_as(other)
     assert client.get("/documents").json() == []
 
@@ -89,7 +89,7 @@ def run_agent(model, question, owner, tmp_path, name="s"):
 
 
 def test_the_agent_only_searches_the_asking_users_documents(store, fake_rerank, tester, other, tmp_path):
-    vectorstore.get_vector_store(tester.id).add_documents([chunk("mine.pdf")])
+    vectorstore.get_vector_store(tester.id).add([chunk("mine.pdf")])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
 
     model = ScriptedModel(replies=[call, AIMessage(content="ok")])

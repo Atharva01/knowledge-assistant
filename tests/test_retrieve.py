@@ -6,7 +6,7 @@ from app import retrieve as r
 def fill(store, n=10, needle_at=7):
     docs = [Document(id=f"h:{i}", page_content=("needle " * 3 if i == needle_at else f"hay {i}"),
                      metadata={"doc_hash": "h", "chunk_index": i}) for i in range(n)]
-    store.add_documents(docs)
+    store.add(docs)
 
 
 def test_reranker_promotes_best_chunk_to_top(store, fake_rerank):
@@ -32,7 +32,7 @@ def test_empty_store_skips_the_model(store, monkeypatch):
 
 
 def test_source_filter_restricts_the_search(store, fake_rerank):
-    store.add_documents([
+    store.add([
         Document(id="a:0", page_content="needle needle", metadata={"doc_hash": "a", "source": "a.pdf", "chunk_index": 0}),
         Document(id="b:0", page_content="hay", metadata={"doc_hash": "b", "source": "b.pdf", "chunk_index": 0}),
     ])

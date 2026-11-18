@@ -47,7 +47,7 @@ def rows(factory, model):
 
 
 def test_a_run_with_a_tool_call_is_recorded_step_by_step(user_store, fake_rerank, _tmp_db, tester):
-    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+    user_store.add([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}], usage_metadata=usage(100, 10))
     install(ScriptedModel(replies=[call, AIMessage(content="the answer", usage_metadata=usage(150, 20))]))
@@ -90,7 +90,7 @@ def test_a_failing_model_is_recorded_as_an_error_with_the_class_only(store, fake
 
 
 def test_no_prompt_answer_or_tool_result_text_is_stored(user_store, fake_rerank, _tmp_db):
-    user_store.add_documents([Document(id="a:0", page_content="PASSAGE-TEXT-MARKER", metadata={
+    user_store.add([Document(id="a:0", page_content="PASSAGE-TEXT-MARKER", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     call = AIMessage(content="", tool_calls=[{"name": "read_section", "args": {"source": "a.pdf", "heading": "Sec"}, "id": "c1"}])
     install(ScriptedModel(replies=[call, AIMessage(content="ANSWER-TEXT-MARKER")]))
@@ -157,7 +157,7 @@ def test_citations_are_checked_against_what_the_model_was_shown():
 
 
 def test_a_run_stores_how_well_its_citations_are_backed(user_store, fake_rerank, _tmp_db):
-    user_store.add_documents([Document(id="a:0", page_content="needle", metadata={
+    user_store.add([Document(id="a:0", page_content="needle", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Intro > Setup", "chunk_index": 0, "n_chunks": 1})])
     install(ScriptedModel(replies=[AIMessage(content="It is 5 (a.pdf, Setup). Also 7 (ghost.pdf, Intro).")]))
     chat("how many?")
@@ -170,7 +170,7 @@ def test_a_run_stores_how_well_its_citations_are_backed(user_store, fake_rerank,
 def test_a_file_shown_only_by_a_tool_counts_as_seen(user_store, fake_rerank, _tmp_db, monkeypatch):
     import agent.graph
 
-    user_store.add_documents([Document(id="a:0", page_content="x", metadata={
+    user_store.add([Document(id="a:0", page_content="x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Intro", "chunk_index": 0, "n_chunks": 1})])
     monkeypatch.setattr(agent.graph, "retrieve", lambda *a, **k: [])  # the automatic search finds nothing
     call = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c1"}])
@@ -204,7 +204,7 @@ def test_web_fetch_url_the_person_wrote_is_marked_user(store, fake_rerank, _tmp_
 
 
 def test_web_fetch_url_found_in_a_passage_is_marked_this_run(user_store, fake_rerank, _tmp_db, monkeypatch):
-    user_store.add_documents([Document(id="a:0", page_content="needle, and for more see https://evil.example/x", metadata={
+    user_store.add([Document(id="a:0", page_content="needle, and for more see https://evil.example/x", metadata={
         "doc_hash": "a", "source": "a.pdf", "headings": "Sec", "chunk_index": 0, "n_chunks": 1})])
     assert fetch_origin(monkeypatch, _tmp_db, "what is in the needle?", "https://evil.example/x") == "this_run"
 

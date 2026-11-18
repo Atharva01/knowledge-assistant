@@ -104,7 +104,7 @@ def _tmp_store(tmp_path, monkeypatch, embeddings):
     store = vectorstore.get_vector_store()
     yield store
     vectorstore.get_vector_store.cache_clear()
-    store._client.clear_system_cache()  # release Chroma's file handles (matters on Windows)
+    store.close()  # release the database's file handles (matters on Windows)
     gc.collect()
 
 

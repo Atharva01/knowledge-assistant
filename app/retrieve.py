@@ -30,8 +30,7 @@ def retrieve(
 ) -> list[Document]:
     """Dense top-n from the owner's collection, reranked by a cross-encoder; returns the best k stored chunks.
     `source` (a PDF file name) restricts the search to one document."""
-    where = {"source": source} if source else None
-    hits = get_vector_store(owner).similarity_search_with_score(query, k=n, filter=where)
+    hits = get_vector_store(owner).search(query, k=n, source=source)
     if not hits:  # empty store: skip loading the model
         return []
     by_id = {doc.id: doc for doc, _ in hits}

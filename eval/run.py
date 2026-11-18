@@ -45,7 +45,7 @@ def owner_id(username: str) -> int:
 
 
 def dense(query: str, owner: int) -> list[str]:
-    hits = get_vector_store(owner).similarity_search_with_score(query, k=POOL)
+    hits = get_vector_store(owner).search(query, k=POOL)
     return [key(d.metadata) for d, _ in hits]
 
 
@@ -62,8 +62,7 @@ def pct(sorted_ms: list[float], p: float) -> float:
 
 def main(owner: int) -> None:
     rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()]
-    stored = get_vector_store(owner).get(include=["documents", "metadatas"])
-    corpus = {key(m): (norm(d), m["source"]) for d, m in zip(stored["documents"], stored["metadatas"], strict=True)}
+    corpus = {key(d.metadata): (norm(d.page_content), d.metadata["source"]) for d in get_vector_store(owner).scan(with_text=True)}
     if not corpus:
         sys.exit("this user's library is empty: upload the PDFs in the UI first")
 

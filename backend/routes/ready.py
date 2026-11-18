@@ -24,7 +24,7 @@ def check_database(factory: sessionmaker) -> None:
 
 
 def check_chroma() -> None:
-    get_vector_store().get(limit=1)
+    get_vector_store().ping()
 
 
 def check_ollama() -> None:
