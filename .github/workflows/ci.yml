@@ -125,6 +125,7 @@ jobs:
       - name: docker-compose.yml is valid (config only, no image is built)
         env:
           JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
+          QDRANT_API_KEY: ci-only-key-ci-only-key-ci-only-key
         run: docker compose config --quiet
 
   audit:
