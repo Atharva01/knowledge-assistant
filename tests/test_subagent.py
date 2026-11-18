@@ -124,12 +124,14 @@ def test_two_readers_at_once_are_both_recorded(user_store, fake_rerank, tester, 
     assert tool_texts(out) == ["notes", "notes"]
 
 
-def test_the_tool_is_on_by_default_and_the_prompt_says_when_to_use_it(user_store, fake_rerank, tester):
+def test_the_tool_is_off_by_default_and_the_prompt_says_when_to_use_it_when_on(user_store, fake_rerank, tester, monkeypatch):
+    assert graph.settings.AGENT_SUBAGENTS is False
+    monkeypatch.setattr(graph.settings, "AGENT_SUBAGENTS", True)
     add_paper(tester.id)
     lead = ScriptedModel(replies=[AIMessage(content="final")])
     run_lead(lead, ScriptedModel(replies=[]), tester.id)
     prompt = lead.seen[0][0].text
-    assert graph.settings.AGENT_SUBAGENTS is True and "If the user asks for sub-agents" in prompt and "MUST use it" in prompt
+    assert "If the user asks for sub-agents" in prompt and "MUST use it" in prompt
 
 
 def test_with_the_setting_off_nothing_changes(user_store, fake_rerank, tester, monkeypatch):
