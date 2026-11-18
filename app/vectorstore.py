@@ -1,3 +1,4 @@
+import time
 import uuid
 from abc import ABC, abstractmethod
 from functools import cache
@@ -7,6 +8,7 @@ from chromadb.api.types import Where
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from app import settings
 from app.embeddings import get_embeddings
@@ -109,6 +111,18 @@ def _point_id(chunk_id: str) -> str:
     return str(uuid.uuid5(_NAMESPACE, chunk_id))
 
 
+def _retry(call, tries: int = 6, pause: float = 0.2):
+    """Run `call`, and again after a short wait when the server answers 5xx. Measured against a real server: a write that arrives
+    while another process is still creating the same collection gets a 500 saying "please retry"; a retry then succeeds."""
+    for attempt in range(tries):
+        try:
+            return call()
+        except UnexpectedResponse as exc:
+            if (exc.status_code or 0) < 500 or attempt == tries - 1:
+                raise
+            time.sleep(pause * 2**attempt)
+
+
 @cache
 def _qdrant_client() -> QdrantClient:
     """One client per process (it pools its HTTP connections). An empty QDRANT_URL means a private in-memory database: tests only."""
@@ -152,10 +166,11 @@ class QdrantStore(VectorStore):
             return
         vectors = get_embeddings().embed_documents([c.page_content for c in chunks])
         self._ensure(len(vectors[0]))
-        self._client.upsert(self._name, points=[
+        points = [
             models.PointStruct(id=_point_id(i), vector=v, payload={**c.metadata, _TEXT: c.page_content, _CHUNK_ID: i})
             for i, v, c in zip(ids, vectors, chunks, strict=True)
-        ])
+        ]
+        _retry(lambda: self._client.upsert(self._name, points=points))
 
     def search(self, query: str, k: int, source: str | None = None) -> list[tuple[Document, float]]:
         if not self._exists():

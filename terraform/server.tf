@@ -32,6 +32,8 @@ resource "aws_instance" "app" {
     ecr_registry   = split("/", aws_ecr_repository.app.repository_url)[0]
     jwt_param      = aws_ssm_parameter.jwt_secret.name
     deepseek_param = aws_ssm_parameter.deepseek_key.name
+    qdrant_param   = aws_ssm_parameter.qdrant_key.name
+    vector_backend = var.vector_backend
     compose_b64    = base64encode(file("${path.module}/../docker-compose.yml"))
     caddyfile_b64  = base64encode(file("${path.module}/../Caddyfile"))
   })

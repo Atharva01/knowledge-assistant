@@ -7,6 +7,7 @@ Terraform builds everything around it. All data lives on a separate encrypted di
 
 ```
 echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+echo "QDRANT_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env   # compose refuses to start without it
 echo "DEEPSEEK_API_KEY=sk-..." >> .env
 docker compose up --build        # then open http://localhost
 ```
@@ -40,10 +41,20 @@ Every later code change: run `deploy/deploy.sh` again.
 t3.large running all month plus 80 GB of disks and the public address is in the region of 70 USD a month.
 Stop paying with `terraform destroy` (this deletes the data disk too; keep a snapshot first if you want the data).
 
+## Qdrant (optional vector database)
+
+The stack also starts a `qdrant` container (a vector database written in Rust). It is **not used** until you switch to it: `vector_backend` defaults to `chroma`, so an upgrade changes nothing for your users.
+
+- Only the app talks to it, over plain REST/HTTP on port 6333 inside the compose network. No port is published. The app sends an API key (`QDRANT_API_KEY`) that Terraform generates and keeps in SSM (`/rag-one-shot/qdrant-api-key`), like the JWT secret. There is no TLS inside the host; add it before Qdrant ever runs on another machine.
+- Its data lives in `/data/qdrant` on the data disk.
+- To switch: stop the app, copy the data with `python -m backend.migrate_to_qdrant` (added in a later PR of this series), set `vector_backend = "qdrant"` and `apply`. Switching before the copy leaves users with empty libraries until you switch back.
+- Checked on a real server (Docker Desktop on Windows, `qdrant/qdrant:v1.20.2`): a missing or wrong key gets 401 and the right key works; `/readyz` answers without a key (so the app's `/ready` uses an authenticated call instead); data survives deleting and recreating the container when a volume is mounted; the compose service starts with the key and publishes no port; the store contract passes; six writers creating the same new collection at once all succeed (the first version failed 4 of 6 with a 500 until writes were retried).
+- Not checked: an EBS snapshot restoring Qdrant cleanly, its memory use on a small instance, a Linux host, and `terraform apply`.
+
 ## Limits to know about
 
-- One server: a crash or a replacement means a few minutes of downtime. Chroma allows one writer, so it cannot be scaled out.
-- `JWT_SECRET` is stored in the Terraform state file (local by default). Keep `terraform.tfstate` private.
+- One server: a crash or a replacement means a few minutes of downtime. Chroma allows one writer, so it cannot be scaled out. Qdrant removes that limit for the database only: the app itself still has to run as one process (upload jobs and the ingest lock live in memory).
+- `JWT_SECRET` and the Qdrant API key are stored in the Terraform state file (local by default). Keep `terraform.tfstate` private.
 - A changed `docker-compose.yml`, `Caddyfile` or `user_data.sh.tftpl` replaces the instance on the next `apply`
   (data disk and address carry over).
 - The default `<ip>.nip.io` name is a shared free service; use your own domain (`domain = "..."`) for anything lasting.
