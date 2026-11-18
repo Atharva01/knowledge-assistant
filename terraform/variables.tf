@@ -34,6 +34,16 @@ variable "signup_closed" {
   default     = true
 }
 
+variable "vector_backend" {
+  description = "chroma (the default) or qdrant. Switch to qdrant only after the existing data is copied with `python -m backend.migrate_to_qdrant`, or users lose sight of their documents."
+  type        = string
+  default     = "chroma"
+  validation {
+    condition     = contains(["chroma", "qdrant"], var.vector_backend)
+    error_message = "vector_backend must be chroma or qdrant."
+  }
+}
+
 variable "budget_email" {
   description = "Who is emailed when spending reaches 80% of the monthly budget, or is forecast to exceed it"
   type        = string

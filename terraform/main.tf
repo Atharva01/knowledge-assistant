@@ -103,6 +103,18 @@ resource "aws_ssm_parameter" "jwt_secret" {
   value = random_password.jwt.result # note: this value is also in the Terraform state file, which therefore must stay private
 }
 
+# The key between the app and the Qdrant container (see docker-compose.yml). Like the JWT secret it is also in the state file.
+resource "random_password" "qdrant" {
+  length  = 64
+  special = false
+}
+
+resource "aws_ssm_parameter" "qdrant_key" {
+  name  = "/rag-one-shot/qdrant-api-key"
+  type  = "SecureString"
+  value = random_password.qdrant.result
+}
+
 # Only a placeholder is created here, so the real key never enters the Terraform state. Set it once with:
 #   aws ssm put-parameter --name /rag-one-shot/deepseek-api-key --type SecureString --overwrite --value sk-...
 resource "aws_ssm_parameter" "deepseek_key" {
@@ -169,7 +181,7 @@ resource "aws_iam_role_policy" "secrets" {
     Statement = [{
       Effect   = "Allow"
       Action   = "ssm:GetParameter"
-      Resource = [aws_ssm_parameter.jwt_secret.arn, aws_ssm_parameter.deepseek_key.arn]
+      Resource = [aws_ssm_parameter.jwt_secret.arn, aws_ssm_parameter.deepseek_key.arn, aws_ssm_parameter.qdrant_key.arn]
     }]
   })
 }
