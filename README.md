@@ -41,7 +41,7 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /runs/{id}` | one run with its ordered steps and checked citations; `GET /runs/stats?hours=24` gives run, error and token totals, p50 and p95 duration, and the counts of runs with unsupported citations and of web fetches whose URL the person did not write |
 | `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
 | `GET /health` | liveness: the process is up (always `ok`) |
-| `GET /ready` | readiness: checks the SQL database, Chroma, Ollama (with the embedding model pulled) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
+| `GET /ready` | readiness: checks the SQL database, the vector database (`vectors`: Chroma, or Qdrant when `VECTOR_BACKEND=qdrant`), Ollama (with the embedding model pulled) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
 
 ## Databases
 
