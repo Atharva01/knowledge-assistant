@@ -7,7 +7,7 @@ def test_dense_reads_the_owners_collection(monkeypatch):
     seen = []
 
     class Store:
-        def similarity_search_with_score(self, q, k):
+        def search(self, q, k):
             return []
 
     monkeypatch.setattr(run, "get_vector_store", lambda owner=None: seen.append(owner) or Store())

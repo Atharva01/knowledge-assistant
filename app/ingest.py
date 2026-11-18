@@ -30,8 +30,8 @@ def fingerprint(path: Path) -> str:
 
 def already_ingested(doc_hash: str, owner: int | None = None) -> bool:
     """True only if ALL chunks of this document are stored (a crash mid-ingest must be retried)."""
-    rows = get_vector_store(owner).get(where={"doc_hash": doc_hash}, include=["metadatas"])
-    return bool(rows["ids"]) and len(rows["ids"]) == rows["metadatas"][0]["n_chunks"]
+    rows = get_vector_store(owner).scan(doc_hash=doc_hash)
+    return bool(rows) and len(rows) == rows[0].metadata["n_chunks"]
 
 
 def store_raw(path: Path, owner: int | None = None) -> Path:
@@ -152,7 +152,7 @@ def ingest(path: str | Path, owner: int | None = None, progress=None) -> int | N
     progress("embedding", 0, len(docs))
     for i in range(0, len(docs), settings.BATCH_SIZE):  # embed + upsert per batch; a retry just overwrites
         batch = docs[i : i + settings.BATCH_SIZE]
-        store.add_documents(batch, ids=[d.id for d in batch])
+        store.add(batch)
         progress("embedding", i + len(batch), len(docs))
     return len(docs)  # ponytail: 0 chunks stores nothing, so such a file is reconverted on every run
 

@@ -22,7 +22,7 @@ NO_DOCS = "No documents have been ingested yet."
 
 def known_sources() -> set[str]:
     # ponytail: scans every chunk's metadata per call; fine for hundreds of chunks, keep a registry (SQL documents table) beyond that
-    return {m["source"] for m in get_vector_store(current_owner()).get(include=["metadatas"])["metadatas"]}
+    return {d.metadata["source"] for d in get_vector_store(current_owner()).scan()}
 
 
 def _source_error(source: str | None) -> str | None:
@@ -97,11 +97,7 @@ def read_neighbors(source: str, chunk_index: int, window: int = 1) -> str:
     """
     if error := _source_error(source):
         return error
-    rows = get_vector_store(current_owner()).get(where={"source": source}, include=["documents", "metadatas"])
-    docs = sorted(
-        (Document(page_content=t, metadata=m) for t, m in zip(rows["documents"], rows["metadatas"], strict=True)),
-        key=lambda d: d.metadata["chunk_index"],
-    )
+    docs = sorted(get_vector_store(current_owner()).scan(source=source, with_text=True), key=lambda d: d.metadata["chunk_index"])
     indexes = [d.metadata["chunk_index"] for d in docs]
     if chunk_index not in indexes:
         return f"{source} has no chunk {chunk_index}; chunk numbers run from {indexes[0]} to {indexes[-1]}."
@@ -150,12 +146,12 @@ def list_documents() -> str:
     Use it when the question does not say which document it is about, or to get the exact
     file name that the other tools need as `source`.
     """
-    rows = get_vector_store(current_owner()).get(include=["metadatas"])["metadatas"]
+    rows = get_vector_store(current_owner()).scan()
     if not rows:
         return NO_DOCS
     counts: dict[str, int] = {}
-    for m in rows:
-        counts[m["source"]] = counts.get(m["source"], 0) + 1
+    for d in rows:
+        counts[d.metadata["source"]] = counts.get(d.metadata["source"], 0) + 1
     lines = []
     for source in sorted(counts):
         path = markdown_path(source, current_owner())
