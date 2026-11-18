@@ -262,3 +262,17 @@ def test_chat_spans_carry_the_ids_that_join_them_to_the_run(store, fake_rerank, 
     chat("q", thread="th-meta")
     (run,) = rows(_tmp_db, Run)
     assert seen[0]["run_id"] == run.id and seen[0]["user_id"] == run.user_id and seen[0]["thread_id"] == "th-meta"
+
+
+def test_steps_made_inside_a_sub_agent_are_marked(_tmp_db, tester):
+    rec = trace.start(_tmp_db, tester.id, "t-sub", None)
+    meta = {"subagent": "read_paper", "ls_model_name": "m"}
+    asyncio.run(rec.on_chat_model_start({}, [], run_id="llm-1", metadata=meta))
+    asyncio.run(rec.on_llm_end(type("R", (), {"generations": []})(), run_id="llm-1"))
+    asyncio.run(rec.on_tool_start({"name": "get_outline"}, "{}", run_id="tool-1", metadata=meta))
+    asyncio.run(rec.on_tool_end("outline", run_id="tool-1"))
+    asyncio.run(rec.on_tool_start({"name": "list_documents"}, "{}", run_id="tool-2", metadata={"user_id": 1}))  # the lead's own call
+    asyncio.run(rec.on_tool_end("two files", run_id="tool-2"))
+    steps = rows(_tmp_db, RunStep)
+    assert [(s.kind, s.name, s.detail) for s in steps] == [
+        ("llm", "m", {"subagent": "read_paper"}), ("tool", "get_outline", {"subagent": "read_paper"}), ("tool", "list_documents", None)]

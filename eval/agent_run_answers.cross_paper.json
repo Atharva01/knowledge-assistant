@@ -1,0 +1,110 @@
+[
+ {
+  "q": "The Patch-CLIP paper and the Towards Robust Zero-shot Chest X-ray Classification paper both pretrain on the Zwanger-Pesiri dataset. How many images does each paper say it contains?",
+  "want": [
+   "212,000",
+   "250,000"
+  ],
+  "oneshot": null,
+  "agent": "Patch-CLIP states that \"The Zwanger-Pesiri dataset of 212,000 de-identified DICOM images [8] ... is additionally used for pretraining\" (Patch-CLIP.pdf, Experiments/dataset description, line 205).\n\nTowards Robust Zero-shot Chest X-ray Classification mentions Zwanger-Pesiri only in connection with its finding word-count table (\"The case insensitive word count of some findings in MIMIC-CXR and ZwangerPesiri datasets...\"), and the passages I retrieved do not give an image count for it — the only dataset size it states is 350,000 chest radiographs for MIMIC-CXR (Towards Robust Zero-shot Chest X-ray Classification.pdf, section describing the pretraining datasets).",
+  "tools": [
+   "grep_document",
+   "grep_document",
+   "read_section",
+   "read_neighbors",
+   "get_outline",
+   "read_neighbors"
+  ]
+ },
+ {
+  "q": "Which image backbone does CXR-CML use for CLIP, and which does Patch-CLIP use for pretraining?",
+  "want": [
+   "ViT-B/32",
+   "ViT-L/14"
+  ],
+  "oneshot": null,
+  "agent": "CXR-CML uses a **ViT-B/32** image backbone for CLIP (CXR-CML.pdf, Implementation Details). Patch-CLIP pretrains with a **ViT-L/14** model (Patch-CLIP.pdf, 4 Experiments).",
+  "tools": [
+   "grep_document",
+   "search_documents",
+   "grep_document",
+   "read_section",
+   "get_outline"
+  ]
+ },
+ {
+  "q": "How many MIMIC-CXR images does CXR-CML use, and how large is the MIMIC-CXR pretraining set described in the Patch-CLIP paper?",
+  "want": [
+   "234,800",
+   "350,000"
+  ],
+  "oneshot": null,
+  "agent": "CXR-CML evaluates on the MIMIC-CXR-JPG dataset, which consists of 234,800 frontal-view chest X-ray JPG images labeled with 39 disease classes (CXR-CML.pdf, 3 Experimental Setup).\n\nPatch-CLIP's MIMIC-CXR pretraining dataset is described as a collection of 350,000 de-identified chest radiographs from more than 65,000 patients, with corresponding radiograph text reports (Patch-CLIP.pdf, 4.1 Data preparation).",
+  "tools": [
+   "list_documents",
+   "search_documents",
+   "grep_document",
+   "grep_document"
+  ]
+ },
+ {
+  "q": "How many images are in the smaller internal chest X-ray dataset described in the Patch-CLIP data preparation section, and how many pneumothorax test images does the Towards Robust paper use from its internal data?",
+  "want": [
+   "16,953",
+   "412"
+  ],
+  "oneshot": null,
+  "agent": "- The smaller internal chest X-ray dataset in the Patch-CLIP data preparation section contains **16,953 anonymized DICOM images** (Patch-CLIP.pdf, 4.1 Data preparation).\n- The Towards Robust paper's internal test set for pneumothorax (ptx A) contains **412 images** (154 of them positive) (Towards Robust Zero-shot Chest X-ray Classification.pdf, 2 Materials and methods).",
+  "tools": []
+ },
+ {
+  "q": "What GPUs were used for training in CXR-CML and in Patch-CLIP?",
+  "want": [
+   "2080 Ti",
+   "A100"
+  ],
+  "oneshot": null,
+  "agent": "- **CXR-CML:** a single NVIDIA RTX 2080 Ti GPU (11 GB memory), on one node (CXR-CML.pdf, 3 Experimental Setup).\n- **Patch-CLIP:** 8 A100 GPUs, with batch size 10 (Patch-CLIP.pdf, 4.2 Experimental setup).",
+  "tools": []
+ },
+ {
+  "q": "Besides MIMIC-CXR, which public dataset does the Towards Robust paper use for validation, and which dataset does Patch-CLIP finetune on?",
+  "want": [
+   "CheXpert",
+   "VinDR-CXR"
+  ],
+  "oneshot": null,
+  "agent": "- The Towards Robust paper draws its validation data from two public datasets besides MIMIC-CXR (which is used for pretraining): CheXpert, from which \"a random subset of non-overlapping 2000 images is taken as the validation dataset,\" and ChestX-ray14 (CXR14), where \"two distinct random and non-overlapping subsets of 2000 images are taken as test and validation datasets\"; the validation set is described as including \"a subset of images in all categories in CXR-14 and ChexPert\" (Towards Robust Zero-shot Chest X-ray Classification.pdf, 2 Materials and methods).\n- Patch-CLIP finetunes on VinDR-CXR: \"The VinDR-CXR dataset[3] consisting of 18,000 anonymized images, manually annotated by a team of 17 experienced radiologists, is used for finetuning\" (Patch-CLIP.pdf, 4.1 Data preparation).",
+  "tools": [
+   "search_documents",
+   "search_documents"
+  ]
+ },
+ {
+  "q": "How does CXR-CML model the latent space to handle rare classes, and what is the main problem the review says zero-shot detection methods must solve with the background?",
+  "want": [
+   "Gaussian Mixture",
+   "background"
+  ],
+  "oneshot": null,
+  "agent": "**CXR-CML:** It starts from CLIP's shared image–text latent space, then fits a Gaussian Mixture Model (GMM) on the CLIP visual embeddings so that long-tailed classes are properly clustered — the GMM is chosen because it does not overfit to the dominant classes and its soft, overlapping cluster boundaries suit multi-label CXR data (CXR-CML.pdf, 2 Method). The GMM clusters are then refined with a Student t-distribution, whose heavy tails assign higher probabilities to outliers and thus make the model more robust to rare classes (CXR-CML.pdf, 2 Method). Finally, domain-specific metric learning (contrastive loss plus triplet loss, with triples drawn from GMM pseudo-labels) uses those clusters to sharpen intra-class compactness and inter-class separation, giving distinct representations for both frequently and rarely seen classes (CXR-CML.pdf, 2 Method; CXR-CML.pdf, 2 R. Madhipati et al.). The abstract describes the overall design as a class-weighting mechanism aligned with the class distribution in the latent space, reported as a ~2% average AUC gain across 40 classes (12 rare, 28 common) in MIMIC-CXR-JPG (CXR-CML.pdf, Abstract).\n\n**The review's background problem:** Zero-shot instance segmentation / detection must solve the persistent confusion between background and unseen classes, because unseen classes tend to be absorbed into the background when foreground must be separated from background. Zheng et al.'s proposal addresses this with the Background Aware RPN (BA-RPN) and a Synchronized Background Strategy (Sync-bg), which build a dynamically adaptive, reasonable word vector for the background class (Review of Zero-Shot and Few-Shot AI Algorithms in The Medical.pdf, 2.1 Zero-shot learning (ZSL)). The review's discussion likewise names \"addressing the misclassification of background as unseen class\" as a common challenge, with Background-aware RPN and pixel-level background incorporation as effective remedies (Review of Zero-Shot and Few-Shot AI Algorithms in The Medical.pdf, 3 Discussion and conclusion).",
+  "tools": [
+   "list_documents",
+   "search_documents",
+   "search_documents"
+  ]
+ },
+ {
+  "q": "Which metric does Patch-CLIP use to evaluate localization, and which zero-shot detection model does the review name that is built on YOLO?",
+  "want": [
+   "FROC",
+   "ZSD-YOLO"
+  ],
+  "oneshot": null,
+  "agent": "Patch-CLIP evaluates localization with **FROC (Free-response Receiver Operating Characteristic) curves**, specifically sensitivity (recall) at fixed false-positive rates such as 0.25 FP and 0.5 FP, using a distance-based hit criterion between predicted and ground-truth region centers (Patch-CLIP.pdf, 4.3 Evaluation criteria).\n\nThe review names **ZSD-YOLO**, built on **YOLOv5**, as the zero-shot detection model (Review of Zero-Shot and Few-Shot AI Algorithms in The Medical.pdf, 1 Introduction).",
+  "tools": [
+   "search_documents",
+   "grep_document"
+  ]
+ }
+]
