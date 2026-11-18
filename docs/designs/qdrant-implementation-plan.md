@@ -47,6 +47,19 @@ Plain REST over HTTP, port 6333, nothing else: no gRPC, no WebSockets, no `QDRAN
 
 These come from Qdrant's documented API as I know it, not from a run against a real server (only the in-memory client was probed). Q3 verifies them.
 
+## Auth between the app and Qdrant (added after review)
+
+The first draft relied only on the network: compose keeps Qdrant off every published port. That is one layer. Anything else that joins the compose network (a compromised container, a future service) could read or delete every user's chunks, and a mistaken `ports:` line would expose it to the internet. So Qdrant gets its own secret.
+
+- Qdrant API key: the server reads `QDRANT__SERVICE__API_KEY`, and clients send it in the `api-key` header. The app sets `QDRANT_API_KEY` and passes it to `QdrantClient(url=..., api_key=...)`.
+- The key is 32+ random characters. Locally it comes from `.env`; compose refuses to start without it (`${QDRANT_API_KEY:?...}`), like `JWT_SECRET`.
+- On AWS: Terraform makes it with `random_password` and stores it in SSM next to the JWT secret, adds it to the instance role's allowed parameters, and `user_data` writes it to `/opt/app/.env`. Same pattern as `JWT_SECRET`, same caveat (it is also in the Terraform state file, which must stay private).
+- The app refuses to start with `VECTOR_BACKEND=qdrant` and an empty `QDRANT_API_KEY` unless `QDRANT_URL` is the in-memory test mode.
+- Never logged: `/ready` and the logs name the failure class only.
+- TLS is not added. Traffic stays on the compose-internal network, and an API key sent over plain HTTP can be sniffed on that network. The client warns about this, and we accept it inside one host. If Qdrant ever moves to another machine, add TLS first (`https://` URL, a certificate) before that move.
+- Not used: a read-only key for search. Search and ingest are the same process, so a second key adds config without limiting anything today.
+- To check in Q3 against a real server: a request without the key and one with a wrong key both get 401 or 403, and the app works with the right key. I believe `/readyz` may be open without a key, but I have not verified it. If it is open, the app's `/ready` check must still use an authenticated call so a wrong key shows up as not ready.
+
 ## Design
 
 New class in `app/vectorstore.py`, the only place that knows the backend:
@@ -94,8 +107,8 @@ Rules (same as the sub-agents tree): draft PRs, merge commits only (no squash, n
 | PR | Base | What | Size |
 |---|---|---|---|
 | Q1 store interface | integration/qdrant | `VectorStore` over Chroma only. Move the 8 callers and the fixtures onto it. No behavior change. Contract tests, Chroma side. | medium |
-| Q2 qdrant backend | Q1 | `QdrantBackend`, `VECTOR_BACKEND` and `QDRANT_URL`, `qdrant-client` dependency, `uv.lock`, contract tests for both backends, CI job under qdrant. | medium |
-| Q3 deploy | Q2 | `qdrant` service in `docker-compose.yml` (pinned image, volume `${DATA_ROOT}/qdrant`, no published port, health check, app waits for it), `/ready` check, Terraform `mkdir /data/qdrant`, `deploy/README.md` and `README.md` notes. | small |
+| Q2 qdrant backend | Q1 | `QdrantBackend`, `VECTOR_BACKEND`, `QDRANT_URL` and `QDRANT_API_KEY` (start-up refuses an empty key), `qdrant-client` dependency, `uv.lock`, contract tests for both backends, CI job under qdrant. | medium |
+| Q3 deploy | Q2 | `qdrant` service in `docker-compose.yml` (pinned image, volume `${DATA_ROOT}/qdrant`, no published port, API key required on both services, health check, app waits for it), authenticated `/ready` check, Terraform: `mkdir /data/qdrant`, a random key in SSM, the instance role and `user_data`; checks that a missing or wrong key is refused, `deploy/README.md` and `README.md` notes. | small |
 | Q4 migrate | Q2 | `python -m backend.migrate_to_qdrant`: reads Chroma collections, upserts the stored vectors (no re-embedding), prints counts per collection, safe to re-run. Chroma data stays untouched for rollback. | small |
 | Q5 verify | Q2 | Run `eval.run` retrieval metrics and the cross-paper eval on both backends, write `docs/designs/qdrant-results.md`. | small |
 | Final | main | `integration/qdrant` into `main`, draft, lists what is unverified. | |
