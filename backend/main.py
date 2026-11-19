@@ -18,7 +18,7 @@ from backend.auth import secret
 from backend.db import SessionLocal
 from backend.logs import RequestContext
 from backend.logs import configure as configure_logs
-from backend.routes import admin, ask, auth, chat, documents, metrics, ready, runs, threads
+from backend.routes import admin, ask, auth, chat, documents, feedback, metrics, ready, runs, threads
 
 
 @asynccontextmanager
@@ -86,6 +86,7 @@ app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(threads.router)
 app.include_router(runs.router)
+app.include_router(feedback.router)
 app.include_router(ready.router)
 app.include_router(metrics.router)
 

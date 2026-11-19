@@ -149,9 +149,12 @@ def test_nobody_else_sees_the_question(_tmp_db):
 def test_the_transcript_keeps_the_question_and_the_answer():
     install(ScriptedModel(replies=[asks("Which paper?"), AIMessage(content="You chose B.")]))
     pause = pause_of(post("which paper?"))
-    assert client.get("/threads/t1/messages").json()[-1] == {"role": "question", "content": "Which paper?"}
+    def transcript():
+        return [{"role": m["role"], "content": m["content"]} for m in client.get("/threads/t1/messages").json()]
+
+    assert transcript()[-1] == {"role": "question", "content": "Which paper?"}
     post(None, run="r2", resume=resume_with(pause["id"], "B"))
-    assert client.get("/threads/t1/messages").json() == [
+    assert transcript() == [
         {"role": "user", "content": "which paper?"}, {"role": "question", "content": "Which paper?"},
         {"role": "user", "content": "B"}, {"role": "assistant", "content": "You chose B."}]
 

@@ -1,6 +1,6 @@
 # Human in the loop (HITL): design
 
-Status: plan only. Nothing is built. Written 2026-11-19 for the owner of the project.
+Status: plan. Written 2026-11-19 for the owner of the project. Updated 2026-11-19: the spike gave a go (see `hitl-spike-results.md`), and the owner chose that **a pause has no time limit**. `ask_user` is built in PR #36.
 Scope: the research paper synthesizer (PDF research papers only, answers that combine several papers). arXiv import is parked and not part of this plan.
 
 ## Scope
@@ -34,11 +34,11 @@ Out of scope: approval of web fetches or imports, review of comparison tables (t
 
 | # | Decision | Why | Not chosen |
 |---|---|---|---|
-| 1 | Feedback first, as its own small PR. It stores a flag per claim, citation or answer, with the run id, the quote and a note. | It needs no change to the agent or to the stream. It makes the test cases that the evidence gate and the citation check need. | Starting with pauses (more work, no data yet). |
+| 1 | Feedback first, as its own small PR. It records a correction and how the corrected answer was rated, with the run id, the quote and a note. | It needs no change to the agent or to the stream. It makes the test cases that the evidence gate and the citation check need. | Starting with pauses (more work, no data yet). |
 | 2 | `ask_user` is a tool that raises `interrupt()` itself. Its payload holds the question and a short list of options. | The page can draw buttons for it. The docs call this a custom interrupt form. Free text stays possible (the `respond` style). | Prompt rule only (the page cannot tell a question from an answer). |
 | 3 | `HumanInTheLoopMiddleware` is used only for `read_paper`, and only above a set number of papers. Decisions: approve, edit (change the paper list), reject. | It is the built-in fit for "approve before an expensive tool". Other tools stay automatic. | Pausing on every tool call (users give up). Writing our own approval code. |
 | 4 | Reads never pause. Pauses happen only for ambiguity and cost. | A pause costs the person's time. | Pause on web or search tools. |
-| 5 | A pause expires (default 30 minutes, a setting). A new message in the thread cancels an open pause. | A thread must never stay stuck because a person left. | No expiry. |
+| 5 | **A pause has no time limit.** A person who comes back later finds the question again and answers it. A new message in the thread closes an open pause. | The owner decided: the person must be able to pick the conversation up where they left it. The new-message rule keeps the thread from being stuck. | An expiry of 30 minutes (the first version of this plan). |
 | 6 | A resume checks that the thread belongs to the user, the same check as `/chat`. | Same privacy rule as today (a thread id under another user gives 404). | Trusting the thread id. |
 | 7 | One question counts once against the chat quota. A resume is free. | The person asked once. | Counting every request. |
 | 8 | The run record gets a new status, `paused`. It becomes `ok` or `error` when the run ends. | A paused run is not finished, and the trace must say so. | Saving "ok" at the first `RUN_FINISHED`. |
@@ -49,11 +49,12 @@ Out of scope: approval of web fetches or imports, review of comparison tables (t
 
 ### Part 1: feedback (no pause)
 
-- New table `feedback`: `id`, `user_id`, `run_id`, `thread_id`, `kind` (`claim`, `citation`, `answer`), `source`, `heading`, `quote`, `verdict` (`wrong`, `unsupported`, `ok`), `note`, `created_at`. One Alembic migration (the next one after `0011_run_request_id`). A test fails if the model has no migration, as for other tables.
+- **The person is asked for feedback at one moment only: after they corrected an answer and the agent answered again** (decided 2026-11-19). The person says an answer is wrong and writes what it should say. That is saved as a `wrong` flag and sent to the agent as the next message. Under the corrected answer the page asks once: fine, good or wrong. Nothing else asks. A typed correction in the chat box is not detected.
+- New table `feedback`: `id`, `user_id`, `run_id`, `thread_id`, `kind` (`claim`, `citation`, `answer`), `source`, `heading`, `quote`, `verdict` (`wrong`, `fine`, `good`), `note`, `corrects_run_id` (on a verdict about a corrected answer: the run that was wrong), `created_at`. One Alembic migration (the next one after `0011_run_request_id`). A test fails if the model has no migration, as for other tables.
 - `POST /feedback`: the body holds `run_id`, `kind`, the cited file and heading, the quote and a verdict. The route checks that the run belongs to the user.
-- Page: a small flag on each answer and each citation.
+- Page: one quiet link, "This is wrong", under each answer; the one question after a correction (it returns after a reload). Per-citation buttons are not built.
 - Privacy: a feedback row holds a quote of the user's own paper. It is deleted with the user, and it never leaves the machine.
-- Use: `python -m eval.from_feedback` writes the flagged rows into an eval file. That file feeds the evidence gate and the citation check.
+- Use: `python -m eval.from_feedback` writes one case per correction (question, bad answer, correction, outcome) into an eval file. That file feeds the evidence gate and the citation check.
 
 ### Part 2: `ask_user` (pause and resume)
 
@@ -89,7 +90,7 @@ Spike (before Part 2 is built; also decides if the plan is sound):
 4. User B cannot resume user A's thread (404).
 5. **Long thread:** answer an `ask_user` question, push the thread past 30,000 tokens so the summary runs, then ask a follow-up. The agent must still use the answer. This tests compaction together with a pause.
 6. **Pause during summarization:** a pause raised in the same turn as a summary does not lose the pending tool call.
-7. The expiry works: after the time limit, a resume answers "this question expired", and the thread accepts a new message.
+7. A person who returns later (page reload) finds the open question with its buttons and can answer it. A new message closes it and runs normally. (There is no expiry.)
 8. Quota: one question plus one resume spends one chat quota.
 9. The run record shows `paused`, then `ok`.
 
@@ -126,15 +127,16 @@ Rules (same as the Qdrant series): draft PRs, merge commits only, bottom-up, not
 
 ## Open decisions (defaults in brackets)
 
-- D-a Feedback verdicts: `wrong`, `unsupported`, `ok` [yes].
-- D-b Pause expiry [30 minutes].
+- D-a Feedback verdicts: **answered**: `wrong`, `fine`, `good`, asked only after a correction (owner).
+- D-b Pause expiry: **answered, no expiry** (owner, 2026-11-19).
 - D-c `HITL_READER_LIMIT` [3, set after the baseline].
-- D-d Where the feedback flag appears: on every citation, or only on the answer [both].
+- D-d Where the feedback flag appears: **answered for now**: on the answer only; per-citation buttons later.
 - D-e If the spike fails: use the plain-text fallback, or stop [fallback].
 
 ## Not verified
 
-- That the AG-UI adapter and `HumanInTheLoopMiddleware` work together here.
-- The exact resume shape of `RunAgentInput` in 0.0.47.
-- How the page behaves after a reload during a pause.
-- Whether the summary step keeps a pending tool call intact.
+- Whether DeepSeek's summary keeps the person's answer on a long thread (needs a live test).
+- A pause from `HumanInTheLoopMiddleware` (H4): it closes through another graph node than `ask_user`.
+- Whether the real model asks when it should (the ambiguity set).
+
+Verified by the spike and PR #36: the adapter and our middleware work together; the resume shape of `RunAgentInput` in 0.0.47 (`resume=[{interruptId, status, payload}]`); a pending tool call survives a summary (scripted); the page restores the question after a reload (real Chrome, fake server).
