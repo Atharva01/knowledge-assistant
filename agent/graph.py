@@ -13,13 +13,24 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from agent.subagent import make_read_paper
-from agent.tools import format_chunks, get_outline, grep_document, list_documents, read_neighbors, read_section, search_documents, tell_recorder, web_fetch
+from agent.tools import (
+    ask_user,
+    format_chunks,
+    get_outline,
+    grep_document,
+    list_documents,
+    read_neighbors,
+    read_section,
+    search_documents,
+    tell_recorder,
+    web_fetch,
+)
 from app import settings
 from app.inference import get_llm
 from app.owner import current_owner
 from app.retrieve import retrieve
 
-TOOLS = [search_documents, read_neighbors, get_outline, list_documents, read_section, grep_document, web_fetch]
+TOOLS = [search_documents, read_neighbors, get_outline, list_documents, read_section, grep_document, web_fetch, ask_user]
 
 SYSTEM = """You answer questions about the user's ingested documents (mostly research papers).
 
@@ -28,7 +39,8 @@ How to work:
 - search_documents finds passages by meaning; grep_document finds exact words, numbers and names; get_outline and
   read_section read a paper by section; read_neighbors widens a passage; list_documents shows what exists.
 - If one search does not answer the question, try different wording, grep_document, or read the section.
-- If the question is ambiguous (for example it fits several documents), ask one short clarifying question instead of guessing.
+- If the question is ambiguous (for example it fits several documents), call ask_user once with a short question and 2 to 4
+  options instead of guessing. Ask at most once per question. Never ask what a search can answer.
 - Use ONLY what the documents say. If they do not contain the answer, say so plainly.
 - web_fetch reads a public web page. Use it only when the user gives a URL or asks for outside information; cite the URL.
 - Cite every claim with the exact document file name and the section heading, in the form (file name, section heading).

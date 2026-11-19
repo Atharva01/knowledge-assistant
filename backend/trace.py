@@ -171,7 +171,7 @@ class RunRecorder(AsyncCallbackHandler):
                               started_at=datetime.now(UTC) - timedelta(milliseconds=duration_ms)))
 
     def finish(self, status: str, answer: str = "") -> None:
-        """Close the run: `status` is "ok", "error" or "cancelled". Steps still open when it ends are marked cancelled.
+        """Close the run: `status` is "ok", "paused", "error" or "cancelled". Steps still open when it ends are marked cancelled.
         `answer` is only read to check its citations; it is not stored."""
         for key in list(self.open):
             self._end(key, "cancelled")

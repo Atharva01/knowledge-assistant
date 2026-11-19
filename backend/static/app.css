@@ -180,6 +180,15 @@ dialog::backdrop { background: #0b141866; backdrop-filter: blur(3px); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
+/* the agent stopped to ask a question: the question is plain text, the card below it takes the answer */
+.plain { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pause-card { margin: 0 0 22px; padding: 14px; background: var(--accent-soft); border: 1px solid var(--line-strong); border-radius: 12px; }
+.pause-label { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.pause-options { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.pause-options button, #pause-form button { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; cursor: pointer; border: 1px solid var(--accent); background: var(--card); color: var(--fg); }
+.pause-options button:hover, #pause-form button:hover { background: var(--accent); color: var(--on-accent); }
+#pause-form { display: flex; gap: 8px; }
+#pause-text { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--fg); }
 /* feedback: one quiet link under an answer; after a correction, one question about the new answer */
 .flags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .flag, .flag-note button, .rate button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; cursor: pointer; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); }

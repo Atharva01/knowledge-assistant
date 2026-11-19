@@ -18,6 +18,9 @@ let accessSequence = 0;
 const usedRefresh = new Set();
 const accessTokens = new Set();
 const refreshLog = [];
+const chatBodies = [];
+let questionOpen = true;  // the fake server's thread "t-left" was left in the middle of a question
+const QUESTION = { id: "i1", message: "Which paper <b>do</b> you mean?", options: ["Paper <i>A</i>", "B"] };
 const flags = [];
 const chats = [];
 let failNextChat = false;  // the next /chat answers 429 once
@@ -101,11 +104,35 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) body += chunk;
     if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
     if (failNextChat) { failNextChat = false; return send(res, 429, { detail: "quota used up" }); }
-    chats.push(JSON.parse(body));
-    const events = [{ type: "RUN_STARTED" }, { type: "TEXT_MESSAGE_START", messageId: "m" + chats.length },
-      { type: "TEXT_MESSAGE_CONTENT", messageId: "m" + chats.length, delta: "210 cases." }, { type: "TEXT_MESSAGE_END", messageId: "m" + chats.length }, { type: "RUN_FINISHED" }];
+    const asked = JSON.parse(body);
+    chatBodies.push(asked);
+    questionOpen = false;
+    if (!asked.resume && asked.messages[0]?.content === "when was it?") {  // a new question: the agent stops to ask which paper
+      const stop = { type: "RUN_FINISHED", outcome: { type: "interrupt", interrupts: [{ id: "i2", reason: "langgraph:interrupt", message: "Which year?",
+        metadata: { langgraph: { raw: { message: "Which year?", options: ["2021", "2022"] } } } }] } };
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      return res.end([{ type: "RUN_STARTED" }, stop].map((e) => `data: ${JSON.stringify(e)}
+
+`).join(""));
+    }
+    if (!asked.resume) chats.push(asked);  // an ordinary message: the feedback scenarios read these
+    const mid = "m" + chatBodies.length, reply = asked.resume ? "You chose B." : "210 cases.";
+    const events = [{ type: "RUN_STARTED" }, { type: "TEXT_MESSAGE_START", messageId: mid },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: mid, delta: reply }, { type: "TEXT_MESSAGE_END", messageId: mid }, { type: "RUN_FINISHED" }];
     res.writeHead(200, { "content-type": "text/event-stream" });
-    return res.end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
+    return res.end(events.map((e) => `data: ${JSON.stringify(e)}
+
+`).join(""));
+  }
+  if (req.method === "GET" && /^\/threads\/[^/]+\/pause$/.test(url.pathname)) {  // only "t-left" has a question open
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    const open = url.pathname === "/threads/t-left/pause" && questionOpen;
+    res.writeHead(200, { "content-type": "application/json" });  // the real endpoint answers the JSON text `null` when nothing is open
+    return res.end(JSON.stringify(open ? QUESTION : null));
+  }
+  if (req.method === "GET" && url.pathname === "/threads/t-left/messages") {
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    return send(res, 200, [{ role: "user", content: "which paper?" }, { role: "question", content: QUESTION.message }]);
   }
   if (req.method === "GET" && url.pathname === "/threads/t-flag/messages") {
     if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
@@ -264,6 +291,30 @@ try {
   assert.equal(await cdp.evaluate(second, "location.pathname"), "/");
   console.log("PASS simultaneous refresh in two tabs");
 
+  // a person who left in the middle of a question finds it again and can answer it
+  await cdp.evaluate(first, `localStorage.setItem("thread", "t-left")`);
+  await cdp.command("Page.navigate", { url: `${base}/` }, first.sessionId);
+  await cdp.waitFor(first, `document.querySelectorAll("#pause [data-answer]").length`, (n) => n === 2, "the question card after a reload");
+  assert.equal(await cdp.evaluate(first, `document.querySelector(".message.assistant .plain").textContent`), QUESTION.message);  // plain text, not markup
+  assert.deepEqual(await cdp.evaluate(first, `[...document.querySelectorAll("#pause [data-answer]")].map((b) => b.textContent)`), QUESTION.options);
+  assert.equal(await cdp.evaluate(first, `document.querySelectorAll("#messages b, #messages i, #pause b, #pause i").length`), 0);
+  await cdp.evaluate(first, `document.querySelector("#pause [data-answer='1']").click()`);
+  await cdp.waitFor(first, `document.querySelector("#messages").textContent`, (t) => t.includes("You chose B."), "the answer after the click");
+  assert.equal(await cdp.evaluate(first, `document.querySelector("#pause").children.length`), 0);
+  assert.equal(chatBodies.length, 1);
+  assert.deepEqual(chatBodies[0].messages, []);
+  assert.deepEqual(chatBodies[0].resume, [{ interruptId: "i1", status: "resolved", payload: "B" }]);
+  assert.equal(chatBodies[0].threadId, "t-left");
+  console.log("PASS a question left open comes back and its answer resumes the run");
+
+  // a question that arrives in the stream shows the card at once; the typed answer goes back as a resume
+  await cdp.evaluate(first, `(() => { const t = document.querySelector("#prompt"); t.value = "when was it?"; t.dispatchEvent(new Event("input")); document.querySelector("#composer").requestSubmit(); })()`);
+  await cdp.waitFor(first, `document.querySelectorAll("#pause [data-answer]").length`, (n) => n === 2, "the card for a question in the stream");
+  assert.equal(await cdp.evaluate(first, `[...document.querySelectorAll(".message .plain")].pop().textContent`), "Which year?");
+  await cdp.evaluate(first, `(() => { document.querySelector("#pause-text").value = "2023"; document.querySelector("#pause-form").requestSubmit(); })()`);
+  await cdp.waitFor(first, `document.querySelectorAll("#pause *").length`, (n) => n === 0, "the card gone after the typed answer");
+  assert.deepEqual(chatBodies.at(-1).resume, [{ interruptId: "i2", status: "resolved", payload: "2023" }]);
+  console.log("PASS a question in the stream shows the card and a typed answer resumes the run");
   // feedback is asked for at one moment only: after the person corrected an answer and the agent answered again
   await cdp.command("Target.activateTarget", { targetId: first.targetId });  // a hidden tab does not paint, so the page would never draw
   await cdp.evaluate(first, `localStorage.setItem("thread", "t-flag")`);
@@ -275,7 +326,7 @@ try {
   // first try: the agent cannot be reached (429), so nothing is saved and the box stays open with the text
   failNextChat = true;
   await cdp.evaluate(first, `(() => { document.querySelector(".flag-note input").value = "it is 210"; document.querySelector(".flag-note").requestSubmit(); })()`);
-  await cdp.waitFor(first, `document.querySelector(".notice.error")?.textContent || ""`, (t) => t.includes("429"), "the error about the failed correction");
+  await cdp.waitFor(first, `document.querySelector(".notice.error")?.textContent || ""`, (t) => t.includes("quota used up"), "the error about the failed correction");
   await cdp.waitFor(first, `document.querySelector(".flag-note input")?.value`, (v) => v === "it is 210", "the correction box open with the typed text");
   assert.equal(flags.length, 0);  // nothing saved
   assert.equal(chats.length, 0);
