@@ -19,7 +19,9 @@ H3 must close five gaps (below). One check still needs the real model.
 | 5. Long thread, summary runs | The history stays valid (no orphan tool results). Structure only. |
 | 6. Pause in the same turn as a summary | The pending tool call is kept. The answer reaches the tool. |
 
-## Gaps for H3
+## Gaps for H3 (found by the spike)
+
+Status in PR #36: gaps 1 to 4 are closed. Gap 5 (expiry) was dropped: the owner chose that a pause has no time limit (a person who comes back can always answer).
 
 | # | Gap | Evidence |
 |---|---|---|

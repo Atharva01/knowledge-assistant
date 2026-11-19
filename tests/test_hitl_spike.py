@@ -3,7 +3,7 @@ and summarization middleware) pause at a question to the person, be resumed thro
 
 No production code is changed. A throwaway `ask_user` tool (raises `interrupt()`) is added to the agent's tool list inside each test, and
 the AG-UI adapter is built with `emit_interrupt_outcome=True`. All models are scripted: no DeepSeek calls.
-Tests marked xfail (strict) describe what H3 must change; each flips to a failure the day H3 fixes it, so the mark is removed then.
+Two tests (quota, run record) were strict xfails until H3 (tests/test_ask_user.py) fixed them; the marks are gone and they pass.
 The spike's findings are in docs/designs/hitl-spike-results.md."""
 import asyncio
 import json
@@ -154,15 +154,13 @@ def test_reject_and_edit_decisions_behave_as_documented(decision, sent, shown):
 
 
 def test_a_second_resume_of_the_same_pause_is_refused():
-    """Measured: the second resume is ignored without an error (the run starts and finishes, the model is not called). The pause cannot be
-    replayed, but the person gets no message either. H3 should answer it with a clear error."""
+    """The spike measured this as a silent no-op (the run started and finished, the model was not called). H3 answers it with a 409."""
     model = SpikeModel(replies=[asks(), AIMessage(content="first answer"), AIMessage(content="never played")])
     install(model)
     (pause,) = paused(post("which paper?"))
     assert answer(post(None, run="r2", resume=resolve(pause["id"], "B"))) == "first answer"
-    again = post(None, run="r3", resume=resolve(pause["id"], "A"))  # the same interrupt id, answered a second time
-    assert "never played" not in answer(again) and "first answer" not in answer(again)
-    assert len(model.seen) == 2  # the model was not called a third time: the old pause cannot be replayed
+    again = client.post("/chat", json=body(None, run="r3", resume=resolve(pause["id"], "A")), headers={"accept": "text/event-stream"})
+    assert again.status_code == 409 and len(model.seen) == 2  # a clear error, and the model was not called a third time
 
 
 def test_another_user_cannot_resume_the_thread_404(_tmp_db):
@@ -227,17 +225,11 @@ def test_a_pause_in_the_same_turn_as_a_summary_keeps_the_pending_tool_call(monke
     assert [(m.tool_call_id, m.content) for m in tool_msgs] == [("late", "B")] and _orphans(model.seen[-1]) == []
 
 
-@pytest.mark.skip(reason="needs H3: the expiry (HITL_PAUSE_MINUTES) is not built; today a pause waits for ever")
-def test_an_expired_pause_says_so_and_the_thread_accepts_a_new_message():
-    ...
-
-
 def _chats_used(_tmp_db):
     with _tmp_db() as db:
         return sum(u.chats for u in db.scalars(select(Usage)))
 
 
-@pytest.mark.xfail(strict=True, reason="H3: today a resume spends a second chat quota (backend/routes/chat.py spends one per request)")
 def test_one_question_and_one_resume_spend_one_chat_quota(_tmp_db):
     install(SpikeModel(replies=[asks(), AIMessage(content="done")]))
     (pause,) = paused(post("which paper?"))
@@ -245,7 +237,6 @@ def test_one_question_and_one_resume_spend_one_chat_quota(_tmp_db):
     assert _chats_used(_tmp_db) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="H3: today a run that stops at a question is saved as 'ok'; the plan says 'paused', then 'ok'")
 def test_the_run_record_shows_paused_then_ok(_tmp_db):
     install(SpikeModel(replies=[asks(), AIMessage(content="done")]))
     (pause,) = paused(post("which paper?"))
