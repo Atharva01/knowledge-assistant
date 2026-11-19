@@ -1,6 +1,6 @@
 # Human in the loop (HITL): design
 
-Status: plan only. Nothing is built. Written 2026-11-19 for the owner of the project.
+Status: plan. Written 2026-11-19 for the owner of the project. Updated 2026-11-19: the spike gave a go (see `hitl-spike-results.md`), and the owner chose that **a pause has no time limit**. `ask_user` is built in PR #36.
 Scope: the research paper synthesizer (PDF research papers only, answers that combine several papers). arXiv import is parked and not part of this plan.
 
 ## Scope
@@ -38,7 +38,7 @@ Out of scope: approval of web fetches or imports, review of comparison tables (t
 | 2 | `ask_user` is a tool that raises `interrupt()` itself. Its payload holds the question and a short list of options. | The page can draw buttons for it. The docs call this a custom interrupt form. Free text stays possible (the `respond` style). | Prompt rule only (the page cannot tell a question from an answer). |
 | 3 | `HumanInTheLoopMiddleware` is used only for `read_paper`, and only above a set number of papers. Decisions: approve, edit (change the paper list), reject. | It is the built-in fit for "approve before an expensive tool". Other tools stay automatic. | Pausing on every tool call (users give up). Writing our own approval code. |
 | 4 | Reads never pause. Pauses happen only for ambiguity and cost. | A pause costs the person's time. | Pause on web or search tools. |
-| 5 | A pause expires (default 30 minutes, a setting). A new message in the thread cancels an open pause. | A thread must never stay stuck because a person left. | No expiry. |
+| 5 | **A pause has no time limit.** A person who comes back later finds the question again and answers it. A new message in the thread closes an open pause. | The owner decided: the person must be able to pick the conversation up where they left it. The new-message rule keeps the thread from being stuck. | An expiry of 30 minutes (the first version of this plan). |
 | 6 | A resume checks that the thread belongs to the user, the same check as `/chat`. | Same privacy rule as today (a thread id under another user gives 404). | Trusting the thread id. |
 | 7 | One question counts once against the chat quota. A resume is free. | The person asked once. | Counting every request. |
 | 8 | The run record gets a new status, `paused`. It becomes `ok` or `error` when the run ends. | A paused run is not finished, and the trace must say so. | Saving "ok" at the first `RUN_FINISHED`. |
@@ -89,7 +89,7 @@ Spike (before Part 2 is built; also decides if the plan is sound):
 4. User B cannot resume user A's thread (404).
 5. **Long thread:** answer an `ask_user` question, push the thread past 30,000 tokens so the summary runs, then ask a follow-up. The agent must still use the answer. This tests compaction together with a pause.
 6. **Pause during summarization:** a pause raised in the same turn as a summary does not lose the pending tool call.
-7. The expiry works: after the time limit, a resume answers "this question expired", and the thread accepts a new message.
+7. A person who returns later (page reload) finds the open question with its buttons and can answer it. A new message closes it and runs normally. (There is no expiry.)
 8. Quota: one question plus one resume spends one chat quota.
 9. The run record shows `paused`, then `ok`.
 
@@ -127,14 +127,15 @@ Rules (same as the Qdrant series): draft PRs, merge commits only, bottom-up, not
 ## Open decisions (defaults in brackets)
 
 - D-a Feedback verdicts: `wrong`, `unsupported`, `ok` [yes].
-- D-b Pause expiry [30 minutes].
+- D-b Pause expiry: **answered, no expiry** (owner, 2026-11-19).
 - D-c `HITL_READER_LIMIT` [3, set after the baseline].
 - D-d Where the feedback flag appears: on every citation, or only on the answer [both].
 - D-e If the spike fails: use the plain-text fallback, or stop [fallback].
 
 ## Not verified
 
-- That the AG-UI adapter and `HumanInTheLoopMiddleware` work together here.
-- The exact resume shape of `RunAgentInput` in 0.0.47.
-- How the page behaves after a reload during a pause.
-- Whether the summary step keeps a pending tool call intact.
+- Whether DeepSeek's summary keeps the person's answer on a long thread (needs a live test).
+- A pause from `HumanInTheLoopMiddleware` (H4): it closes through another graph node than `ask_user`.
+- Whether the real model asks when it should (the ambiguity set).
+
+Verified by the spike and PR #36: the adapter and our middleware work together; the resume shape of `RunAgentInput` in 0.0.47 (`resume=[{interruptId, status, payload}]`); a pending tool call survives a summary (scripted); the page restores the question after a reload (real Chrome, fake server).
