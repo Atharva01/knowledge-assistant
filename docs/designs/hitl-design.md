@@ -34,7 +34,7 @@ Out of scope: approval of web fetches or imports, review of comparison tables (t
 
 | # | Decision | Why | Not chosen |
 |---|---|---|---|
-| 1 | Feedback first, as its own small PR. It stores a flag per claim, citation or answer, with the run id, the quote and a note. | It needs no change to the agent or to the stream. It makes the test cases that the evidence gate and the citation check need. | Starting with pauses (more work, no data yet). |
+| 1 | Feedback first, as its own small PR. It records a correction and how the corrected answer was rated, with the run id, the quote and a note. | It needs no change to the agent or to the stream. It makes the test cases that the evidence gate and the citation check need. | Starting with pauses (more work, no data yet). |
 | 2 | `ask_user` is a tool that raises `interrupt()` itself. Its payload holds the question and a short list of options. | The page can draw buttons for it. The docs call this a custom interrupt form. Free text stays possible (the `respond` style). | Prompt rule only (the page cannot tell a question from an answer). |
 | 3 | `HumanInTheLoopMiddleware` is used only for `read_paper`, and only above a set number of papers. Decisions: approve, edit (change the paper list), reject. | It is the built-in fit for "approve before an expensive tool". Other tools stay automatic. | Pausing on every tool call (users give up). Writing our own approval code. |
 | 4 | Reads never pause. Pauses happen only for ambiguity and cost. | A pause costs the person's time. | Pause on web or search tools. |
@@ -49,11 +49,12 @@ Out of scope: approval of web fetches or imports, review of comparison tables (t
 
 ### Part 1: feedback (no pause)
 
-- New table `feedback`: `id`, `user_id`, `run_id`, `thread_id`, `kind` (`claim`, `citation`, `answer`), `source`, `heading`, `quote`, `verdict` (`wrong`, `unsupported`, `ok`), `note`, `created_at`. One Alembic migration (the next one after `0011_run_request_id`). A test fails if the model has no migration, as for other tables.
+- **The person is asked for feedback at one moment only: after they corrected an answer and the agent answered again** (decided 2026-11-19). The person says an answer is wrong and writes what it should say. That is saved as a `wrong` flag and sent to the agent as the next message. Under the corrected answer the page asks once: fine, good or wrong. Nothing else asks. A typed correction in the chat box is not detected.
+- New table `feedback`: `id`, `user_id`, `run_id`, `thread_id`, `kind` (`claim`, `citation`, `answer`), `source`, `heading`, `quote`, `verdict` (`wrong`, `fine`, `good`), `note`, `corrects_run_id` (on a verdict about a corrected answer: the run that was wrong), `created_at`. One Alembic migration (the next one after `0011_run_request_id`). A test fails if the model has no migration, as for other tables.
 - `POST /feedback`: the body holds `run_id`, `kind`, the cited file and heading, the quote and a verdict. The route checks that the run belongs to the user.
-- Page: a small flag on each answer and each citation.
+- Page: one quiet link, "This is wrong", under each answer; the one question after a correction (it returns after a reload). Per-citation buttons are not built.
 - Privacy: a feedback row holds a quote of the user's own paper. It is deleted with the user, and it never leaves the machine.
-- Use: `python -m eval.from_feedback` writes the flagged rows into an eval file. That file feeds the evidence gate and the citation check.
+- Use: `python -m eval.from_feedback` writes one case per correction (question, bad answer, correction, outcome) into an eval file. That file feeds the evidence gate and the citation check.
 
 ### Part 2: `ask_user` (pause and resume)
 
@@ -126,10 +127,10 @@ Rules (same as the Qdrant series): draft PRs, merge commits only, bottom-up, not
 
 ## Open decisions (defaults in brackets)
 
-- D-a Feedback verdicts: `wrong`, `unsupported`, `ok` [yes].
+- D-a Feedback verdicts: **answered**: `wrong`, `fine`, `good`, asked only after a correction (owner).
 - D-b Pause expiry: **answered, no expiry** (owner, 2026-11-19).
 - D-c `HITL_READER_LIMIT` [3, set after the baseline].
-- D-d Where the feedback flag appears: on every citation, or only on the answer [both].
+- D-d Where the feedback flag appears: **answered for now**: on the answer only; per-citation buttons later.
 - D-e If the spike fails: use the plain-text fallback, or stop [fallback].
 
 ## Not verified
