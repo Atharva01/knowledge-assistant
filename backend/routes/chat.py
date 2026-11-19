@@ -48,7 +48,8 @@ async def chat(
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
     with factory() as db:
-        quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
+        if not input_data.resume:  # a resume answers a question that was already counted
+            quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
     encoder = EventEncoder(accept=request.headers.get("accept", ""))  # the encoder ignores it
     recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id, request_id_var.get())
@@ -67,7 +68,7 @@ async def chat(
                 if kind == "RUN_ERROR":
                     status = "error"
                 elif kind == "RUN_FINISHED" and status != "error":
-                    status = "ok"
+                    status = "paused" if getattr(event.outcome, "type", None) == "interrupt" else "ok"  # paused: waiting for the person's answer
                 if kind == "STEP_STARTED":
                     step = event.step_name
                 if kind.startswith("TEXT_MESSAGE"):
