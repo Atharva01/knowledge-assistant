@@ -45,19 +45,41 @@ def own_run(db: Session, user: User, run_id: str) -> Run:
     return run
 
 
+def check_link(db: Session, user: User, run: Run, earlier: Run) -> None:
+    """`earlier` must be the wrong answer this run corrects: another run, same conversation, not later, and flagged "wrong" by this user."""
+    if earlier.id == run.id:
+        raise HTTPException(422, "corrects_run_id is the same run")
+    if earlier.thread_id != run.thread_id:
+        raise HTTPException(422, "corrects_run_id is from another conversation")
+    if earlier.started_at > run.started_at:  # <=, not <: two runs can get the same clock reading
+        raise HTTPException(422, "corrects_run_id started after the run")
+    flagged = db.scalar(select(Feedback.id).where(Feedback.run_id == earlier.id, Feedback.user_id == user.id, Feedback.kind == "answer",
+                                                  Feedback.verdict == "wrong"))
+    if flagged is None:
+        raise HTTPException(422, "corrects_run_id was not flagged wrong")
+
+
+def answer_row(db: Session, user: User, run: Run) -> Feedback | None:
+    return db.scalar(select(Feedback).where(Feedback.run_id == run.id, Feedback.user_id == user.id, Feedback.kind == "answer"))
+
+
 @router.post("", response_model=FeedbackOut, status_code=201)
 def flag(body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Feedback:
     """Save a verdict. A person flags only their own runs. A second verdict on the same answer replaces the first (people change their
     mind); claims and citations can be flagged many times."""
     run = own_run(db, user, body.run_id)
-    earlier = own_run(db, user, body.corrects_run_id) if body.corrects_run_id else None
-    row = None
-    if body.kind == "answer":
-        row = db.scalar(select(Feedback).where(Feedback.run_id == run.id, Feedback.user_id == user.id, Feedback.kind == "answer"))
+    earlier = None
+    if body.corrects_run_id:
+        if body.kind != "answer":
+            raise HTTPException(422, "corrects_run_id only goes with kind answer")
+        earlier = own_run(db, user, body.corrects_run_id)
+        check_link(db, user, run, earlier)
+    row = answer_row(db, user, run) if body.kind == "answer" else None
     if row is None:
         row = Feedback(user_id=user.id, run_id=run.id, thread_id=run.thread_id, kind=body.kind)
         db.add(row)
     row.verdict, row.source, row.heading, row.quote, row.note = body.verdict, body.source, body.heading, body.quote, body.note
-    row.corrects_run_id = earlier.id if earlier else None
+    if earlier:  # a later "wrong" without the link keeps the link the earlier rating had
+        row.corrects_run_id = earlier.id
     db.commit()
     return row

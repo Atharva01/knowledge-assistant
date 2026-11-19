@@ -1,5 +1,7 @@
 """POST /feedback (docs/designs/hitl-design.md, Part 1): the person corrects a wrong answer, then rates the corrected one.
 Nobody else's runs, nothing reaches the agent."""
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -100,3 +102,56 @@ def test_deleting_the_conversation_deletes_its_flags(answered, _tmp_db):
     assert client.delete("/threads/t1").status_code == 204
     with _tmp_db() as db:
         assert rows(db) == []
+
+
+def rate_b(**kw):
+    return client.post("/feedback", json={"run_id": "run-2", "verdict": "good", "corrects_run_id": "run-1", **kw})
+
+
+def test_the_link_needs_a_wrong_flag_on_the_run_it_points_at(answered):
+    r = rate_b()  # run-1 was never flagged
+    assert r.status_code == 422 and "not flagged wrong" in r.json()["detail"]
+    client.post("/feedback", json={"run_id": "run-1", "verdict": "fine"})  # flagged, but not "wrong"
+    assert rate_b().status_code == 422
+    wrong()
+    assert rate_b().status_code == 201
+
+
+def test_the_link_cannot_point_at_the_run_itself(answered):
+    wrong()
+    assert rate_b(corrects_run_id="run-2").status_code == 422
+    assert client.post("/feedback", json={"run_id": "run-1", "verdict": "good", "corrects_run_id": "page-1"}).status_code == 422  # same run, other id
+
+
+def test_the_link_cannot_point_at_another_conversation(answered, _tmp_db, tester):
+    with _tmp_db() as db:
+        db.add_all([Thread(id="t2", user_id=tester.id, title="other"), Run(id="run-x", user_id=tester.id, thread_id="t2", status="ok")])
+        db.commit()
+    client.post("/feedback", json={"run_id": "run-x", "verdict": "wrong", "note": "n"})
+    r = rate_b(corrects_run_id="run-x")
+    assert r.status_code == 422 and "another conversation" in r.json()["detail"]
+
+
+def test_the_link_cannot_point_at_a_later_run(answered, _tmp_db):
+    with _tmp_db() as db:
+        db.get(Run, "run-1").started_at = datetime(2026, 1, 2, tzinfo=UTC)
+        db.get(Run, "run-2").started_at = datetime(2026, 1, 1, tzinfo=UTC)
+        db.commit()
+    wrong()
+    r = rate_b()
+    assert r.status_code == 422 and "after" in r.json()["detail"]
+
+
+def test_the_link_only_goes_with_kind_answer(answered):
+    wrong()
+    for kind in ("claim", "citation"):
+        assert rate_b(kind=kind).status_code == 422
+
+
+def test_a_later_wrong_does_not_wipe_the_link(answered, _tmp_db):
+    wrong()
+    rate_b()
+    assert client.post("/feedback", json={"run_id": "run-2", "verdict": "wrong", "note": "still off"}).status_code == 201
+    with _tmp_db() as db:
+        later = rows(db)[1]
+        assert (later.verdict, later.note, later.corrects_run_id) == ("wrong", "still off", "run-1")
