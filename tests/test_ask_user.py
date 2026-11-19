@@ -166,3 +166,30 @@ def test_a_new_message_does_not_give_a_finished_tool_call_a_second_result():
     assert "four" in "".join(e.get("delta", "") for e in evs)
     ids = [m.tool_call_id for m in model.seen[-1] if isinstance(m, ToolMessage)]
     assert sorted(ids) == ["c0", "c1"]  # one result per call, no duplicates
+
+
+def test_a_conversation_with_a_run_in_flight_refuses_a_second_request():
+    from backend.routes import chat
+    install(ScriptedModel(replies=[asks()]))
+    chat.running.add("t1")  # what a run that is still streaming leaves behind
+    try:
+        for r in (raw_post(text="again"), raw_post(resume=resume_with("x"))):
+            assert r.status_code == 409 and "already in progress" in r.json()["detail"]
+        assert raw_post(thread="t2", text="other conversation").status_code == 200  # other conversations are not blocked
+    finally:
+        chat.running.discard("t1")
+
+
+def test_the_lock_is_released_after_a_run_a_refused_request_and_a_failed_run():
+    from backend.routes import chat
+    install(ScriptedModel(replies=[asks(), AIMessage(content="ok")]))  # a third call has no reply: the run fails
+    pause = pause_of(post("which paper?"))
+    assert chat.running == set()  # the run paused and ended
+    assert raw_post(run="r2", resume=resume_with("not-a-real-id")).status_code == 409 and chat.running == set()  # refused before the stream
+    post(None, run="r3", resume=resume_with(pause["id"]))
+    assert chat.running == set()
+    try:
+        raw_post(run="r4", text="one more")  # the model has no reply left
+    except Exception:
+        pass
+    assert chat.running == set()

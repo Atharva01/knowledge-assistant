@@ -65,11 +65,27 @@ def is_reasoning(event) -> bool:
     return event.type.value.startswith("REASONING")
 
 
+# Thread ids with a /chat run in flight. In memory: this app runs as one process (with more, this needs a shared lock).
+running: set[str] = set()
+
+
 @router.post("/chat")
 async def chat(
     input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory),
     user: User = Depends(current_user),
 ) -> StreamingResponse:
+    """One run per conversation at a time: a double click or a second tab would resume the same question twice."""
+    if input_data.thread_id in running:
+        raise HTTPException(409, "A run is already in progress for this conversation.")
+    running.add(input_data.thread_id)  # no await between the check and this line
+    try:
+        return await start_run(input_data, request, factory, user)
+    except BaseException:  # a request that fails before the stream starts must not leave the conversation locked
+        running.discard(input_data.thread_id)
+        raise
+
+
+async def start_run(input_data: RunAgentInput, request: Request, factory: sessionmaker, user: User) -> StreamingResponse:
     agent = getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
@@ -130,13 +146,16 @@ async def chat(
             status = "error"
             raise
         finally:  # also runs when the person presses Stop: keep whatever was already written
-            recorder.finish(status, "\n".join(answers.values()))
-            with factory() as db:
-                for text in answers.values():
-                    if text.strip():
-                        db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text, run_id=recorder.run_id))
-                for text in questions:  # shown to the person as a question, not as an answer (plain text, see the page)
-                    db.add(Message(thread_id=input_data.thread_id, role="question", content=text, run_id=recorder.run_id))
-                db.commit()
+            try:
+                recorder.finish(status, "\n".join(answers.values()))
+                with factory() as db:
+                    for text in answers.values():
+                        if text.strip():
+                            db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text, run_id=recorder.run_id))
+                    for text in questions:  # shown to the person as a question, not as an answer (plain text, see the page)
+                        db.add(Message(thread_id=input_data.thread_id, role="question", content=text, run_id=recorder.run_id))
+                    db.commit()
+            finally:  # last, so the next request sees the saved messages
+                running.discard(input_data.thread_id)
 
     return StreamingResponse(events(), media_type=encoder.get_content_type())
