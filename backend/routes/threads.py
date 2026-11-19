@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 from backend.auth import current_user
 from backend.db import get_db
 from backend.models import Message, Thread, User
-from backend.schemas import MessageOut, ThreadOut
+from backend.routes.chat import open_pause
+from backend.schemas import MessageOut, PauseOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
@@ -28,6 +29,22 @@ async def delete_thread(thread_id: str, request: Request, db: Session = Depends(
     agent = getattr(request.app.state, "chat_agent", None)
     if agent is not None:
         await agent.graph.checkpointer.adelete_thread(thread_id)
+
+
+@router.get("/{thread_id}/pause", response_model=PauseOut | None)
+async def thread_pause(thread_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)) -> PauseOut | None:
+    """The question this conversation is waiting on, or null. The page asks when it opens a thread, so a person who left in the middle
+    of a question finds it again, with its buttons."""
+    thread = db.get(Thread, thread_id)
+    agent = getattr(request.app.state, "chat_agent", None)
+    if thread is None or thread.user_id != user.id or agent is None:
+        return None
+    state = await open_pause(agent, thread_id)
+    if state is None:
+        return None
+    first = state.interrupts[0]
+    value = first.value if isinstance(first.value, dict) else {}
+    return PauseOut(id=first.id, message=str(value.get("message", "")), options=[str(o) for o in value.get("options", [])])
 
 
 @router.get("/{thread_id}/messages", response_model=list[MessageOut])

@@ -87,8 +87,15 @@ class ThreadOut(BaseModel):
 
 
 class MessageOut(BaseModel):
-    role: str  # "user" | "assistant"
+    role: str  # "user" | "assistant" | "question" (the agent stopped to ask: plain text, with answer buttons)
     content: str
+
+
+class PauseOut(BaseModel):
+    """A question the agent asked (ask_user) that the person has not answered yet."""
+    id: str  # the interrupt id: sent back as `interruptId` in /chat's `resume`
+    message: str
+    options: list[str]
 
 
 class JobOut(BaseModel):

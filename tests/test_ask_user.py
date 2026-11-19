@@ -74,3 +74,83 @@ def test_a_question_and_its_answer_spend_one_chat_and_the_run_record_says_paused
     with _tmp_db() as db:
         assert [r.status for r in db.scalars(select(Run).order_by(Run.started_at))] == ["paused", "ok"]
     assert [m.content for m in model.seen[-1] if isinstance(m, ToolMessage)] == ["B"]
+
+
+
+def resume_with(interrupt_id, payload="B"):
+    return [{"interruptId": interrupt_id, "status": "resolved", "payload": payload}]
+
+
+def raw_post(thread="t1", run="r2", resume=None, text=None):
+    body = {"threadId": thread, "runId": run, "state": {}, "tools": [], "context": [], "forwardedProps": {}, "resume": resume,
+            "messages": [{"id": "m", "role": "user", "content": text}] if text else []}
+    return client.post("/chat", json=body, headers={"accept": "text/event-stream"})
+
+
+def test_a_second_answer_to_the_same_question_is_refused_with_a_clear_error(_tmp_db):
+    install(ScriptedModel(replies=[asks(), AIMessage(content="first answer"), AIMessage(content="never")]))
+    pause = pause_of(post("which paper?"))
+    post(None, run="r2", resume=resume_with(pause["id"]))
+    again = raw_post(run="r3", resume=resume_with(pause["id"], "A"))
+    assert again.status_code == 409 and "no longer open" in again.json()["detail"]
+    assert chats_used(_tmp_db) == 1
+
+
+def test_an_answer_that_names_no_open_question_is_refused():
+    install(ScriptedModel(replies=[asks()]))
+    pause_of(post("which paper?"))
+    assert raw_post(resume=resume_with("not-a-real-id")).status_code == 409
+
+
+def test_an_answer_on_a_thread_with_no_question_is_refused_and_creates_nothing(_tmp_db):
+    install(ScriptedModel(replies=[AIMessage(content="plain answer")]))
+    assert raw_post(thread="unknown", resume=resume_with("x")).status_code == 404
+    assert client.get("/threads").json() == []
+
+
+def test_a_new_message_closes_the_open_question_and_gets_its_own_answer(_tmp_db):
+    model = ScriptedModel(replies=[asks(), AIMessage(content="four")])
+    install(model)
+    old = pause_of(post("which paper?"))
+    evs = post("never mind, what is 2+2?", run="r2")
+    assert "four" in "".join(e.get("delta", "") for e in evs) and pause_of(evs) is None
+    history = model.seen[-1]  # the model sees the question, a result that says it was not answered, then the new message
+    assert [m.content for m in history if isinstance(m, ToolMessage)] == ["The person did not answer and asked something else."]
+    assert history[-1].content == "never mind, what is 2+2?"
+    assert client.get("/threads/t1/pause").json() is None
+    assert raw_post(run="r3", resume=resume_with(old["id"])).status_code == 409  # the old question cannot be answered any more
+    with _tmp_db() as db:
+        assert [r.status for r in db.scalars(select(Run).order_by(Run.started_at))] == ["cancelled", "ok"]
+
+
+def test_a_person_who_comes_back_finds_the_question_and_can_answer_it():
+    install(ScriptedModel(replies=[asks("Which paper?", ("A", "B")), AIMessage(content="You chose B.")]))
+    pause = pause_of(post("which paper?"))
+    again = client.get("/threads/t1/pause").json()  # what the page asks when it opens the thread
+    assert again == {"id": pause["id"], "message": "Which paper?", "options": ["A", "B"]}
+    done = post(None, run="r2", resume=resume_with(again["id"], "B"))
+    assert "You chose B." in "".join(e.get("delta", "") for e in done) and client.get("/threads/t1/pause").json() is None
+
+
+def test_nobody_else_sees_the_question(_tmp_db):
+    from backend.auth import current_user
+    from backend.models import User
+    install(ScriptedModel(replies=[asks()]))
+    pause = pause_of(post("which paper?"))
+    with _tmp_db() as db:
+        other = User(username="intruder", password_hash="x$y")
+        db.add(other)
+        db.commit()
+    app.dependency_overrides[current_user] = lambda: other
+    assert client.get("/threads/t1/pause").json() is None
+    assert raw_post(resume=resume_with(pause["id"])).status_code == 404
+
+
+def test_the_transcript_keeps_the_question_and_the_answer():
+    install(ScriptedModel(replies=[asks("Which paper?"), AIMessage(content="You chose B.")]))
+    pause = pause_of(post("which paper?"))
+    assert client.get("/threads/t1/messages").json()[-1] == {"role": "question", "content": "Which paper?"}
+    post(None, run="r2", resume=resume_with(pause["id"], "B"))
+    assert client.get("/threads/t1/messages").json() == [
+        {"role": "user", "content": "which paper?"}, {"role": "question", "content": "Which paper?"},
+        {"role": "user", "content": "B"}, {"role": "assistant", "content": "You chose B."}]
