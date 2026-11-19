@@ -18,6 +18,7 @@ let accessSequence = 0;
 const usedRefresh = new Set();
 const accessTokens = new Set();
 const refreshLog = [];
+const flags = [];
 
 function findBrowser() {
   const candidates = process.platform === "win32"
@@ -85,6 +86,17 @@ const server = createServer(async (req, res) => {
     return send(res, 204, null, {
       "set-cookie": "refresh_token=; Path=/auth; Max-Age=0; HttpOnly; SameSite=Strict",
     });
+  }
+  if (req.method === "POST" && url.pathname === "/feedback") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    flags.push(JSON.parse(body));
+    return send(res, 201, { id: flags.length, run_id: "run-9", kind: "answer", verdict: flags.at(-1).verdict });
+  }
+  if (req.method === "GET" && url.pathname === "/threads/t-flag/messages") {
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    return send(res, 200, [{ role: "user", content: "how many cases?" }, { role: "assistant", content: "285 cases", run_id: "run-9", feedback: null }]);
   }
   if (url.pathname === "/auth/me" || url.pathname === "/documents" || url.pathname === "/documents/jobs" ||
       url.pathname === "/threads" || /^\/threads\/[^/]+\/messages$/.test(url.pathname)) {
@@ -220,6 +232,20 @@ try {
   assert.equal(await cdp.evaluate(first, "location.pathname"), "/");
   assert.equal(await cdp.evaluate(second, "location.pathname"), "/");
   console.log("PASS simultaneous refresh in two tabs");
+
+  // a person flags an answer: one click for "Looks right", a note for "Wrong"
+  await cdp.evaluate(first, `localStorage.setItem("thread", "t-flag")`);
+  await cdp.command("Page.navigate", { url: `${base}/` }, first.sessionId);
+  await cdp.waitFor(first, `document.querySelectorAll(".flag").length`, (n) => n === 3, "the flag buttons under a saved answer");
+  await cdp.evaluate(first, `document.querySelector("[data-flag='wrong']").click()`);
+  await cdp.waitFor(first, `!!document.querySelector(".flag-note input")`, Boolean, "the note box after clicking Wrong");
+  await cdp.evaluate(first, `(() => { document.querySelector(".flag-note input").value = "the paper says 210"; document.querySelector(".flag-note").requestSubmit(); })()`);
+  await cdp.waitFor(first, `document.querySelector("[data-flag='wrong']").classList.contains("chosen")`, Boolean, "the chosen verdict after sending");
+  assert.deepEqual(flags, [{ run_id: "run-9", kind: "answer", verdict: "wrong", note: "the paper says 210" }]);
+  await cdp.evaluate(first, `document.querySelector("[data-flag='ok']").click()`);
+  await cdp.waitFor(first, `document.querySelector("[data-flag='ok']").classList.contains("chosen")`, Boolean, "Looks right after one click");
+  assert.deepEqual(flags.at(-1), { run_id: "run-9", kind: "answer", verdict: "ok", note: null });
+  console.log("PASS an answer can be flagged, with a note");
 
   await cdp.evaluate(first, `document.querySelector("#logout").click()`);
   await cdp.waitFor(first, "location.pathname", (value) => value === "/login", "logout redirect");

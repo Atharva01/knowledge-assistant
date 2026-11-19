@@ -59,8 +59,9 @@ function toast(message) {
 const later = window.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (f) => setTimeout(f, 16);
 
 // ---------- state ----------
-// items, in display order: {type:"user"|"bot", text} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
-const state = { thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
+// flagging: {runId, verdict} while the person writes a note for a flag; runId: the id the page sent for the run now streaming
+// items, in display order: {type:"user"|"bot", text, runId?, feedback?} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
+const state = { flagging: null, runId: "", thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
 store("thread", state.thread);
 
 // ---------- what the agent did: friendly labels for its tools ----------
@@ -86,13 +87,41 @@ const MARK = '<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="
 function itemHTML(item) {
   switch (item.type) {
     case "user": return `<div class="message user">${esc(item.text)}</div>`;
-    case "bot": return `<div class="message assistant"><div class="message-label">${MARK} Assistant</div><div class="markdown">${markdown(item.text)}</div></div>`;
+    case "bot": return `<div class="message assistant"><div class="message-label">${MARK} Assistant</div><div class="markdown">${markdown(item.text)}</div>${flagsHTML(item)}</div>`;
     case "error": return `<div class="notice error">${esc(item.text)}</div>`;
     case "note": return `<div class="notice">${esc(item.text)}</div>`;
     case "activity": return `<div class="activity"><div class="activity-heading">${MARK} Activity</div>${item.calls.map(callHTML).join("")}</div>`;
   }
   return "";
 }
+// Under each finished answer: the person's verdict. "Wrong" and "Not supported" take an optional note, "Looks right" is sent at once.
+const VERDICTS = [["ok", "Looks right"], ["wrong", "Wrong"], ["unsupported", "Not supported"]];
+function flagsHTML(item) {
+  if (!item.runId || state.running) return "";
+  const open = state.flagging?.runId === item.runId ? state.flagging : null;
+  return '<div class="flags">' + VERDICTS.map(([v, label]) =>
+    `<button type="button" class="flag${item.feedback === v ? " chosen" : ""}" data-flag="${v}" data-run="${esc(item.runId)}" aria-pressed="${item.feedback === v}">${label}</button>`).join("") +
+    (open ? `<form class="flag-note" data-run="${esc(item.runId)}"><input maxlength="500" placeholder="What is wrong? (optional)" aria-label="Note"><button type="submit">Send</button><button type="button" data-flag-cancel>Cancel</button></form>` : "") + "</div>";
+}
+async function sendFlag(runId, verdict, note) {
+  const item = state.items.find((i) => i.type === "bot" && i.runId === runId);
+  try {
+    await api("/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run_id: runId, kind: "answer", verdict, note: note || null }) });
+    if (item) item.feedback = verdict;
+    toast("Thanks, saved.");
+  } catch (err) { toast(`Could not save: ${err.message}`); }
+  state.flagging = null; render();
+}
+$("#messages").addEventListener("click", (e) => {
+  const flag = e.target.closest("[data-flag]");
+  if (flag) { const { flag: verdict, run } = flag.dataset; if (verdict === "ok") sendFlag(run, verdict, ""); else { state.flagging = { runId: run, verdict }; render(); } }
+  if (e.target.closest("[data-flag-cancel]")) { state.flagging = null; render(); }
+});
+$("#messages").addEventListener("submit", (e) => {
+  const form = e.target.closest(".flag-note"); if (!form || !state.flagging) return;
+  e.preventDefault(); sendFlag(form.dataset.run, state.flagging.verdict, form.querySelector("input").value.trim());
+});
+
 function callHTML(call) {
   const spec = TOOLS[call.name], cat = spec ? spec.cat : "search";
   const args = JSON.stringify(parseArgs(call), null, 2);
@@ -130,7 +159,7 @@ function handleEvent(e, calls) {
   const last = () => state.items[state.items.length - 1];
   switch (e.type) {
     case "STEP_STARTED": { const s = STEPS.find(([prefix]) => e.stepName.startsWith(prefix)); if (s) state.status = s[1]; break; }
-    case "TEXT_MESSAGE_START": state.items.push({ type: "bot", id: e.messageId, text: "" }); state.status = "Writing the answer"; break;
+    case "TEXT_MESSAGE_START": state.items.push({ type: "bot", id: e.messageId, text: "", runId: state.runId }); state.status = "Writing the answer"; break;
     case "TEXT_MESSAGE_CONTENT": { const b = state.items.find((i) => i.id === e.messageId); if (b) b.text += e.delta; break; }
     case "TOOL_CALL_START": {
       if (last()?.type !== "activity") state.items.push({ type: "activity", calls: [] });
@@ -147,8 +176,9 @@ function handleEvent(e, calls) {
 
 async function ask(text, signal) {
   const calls = {};
+  state.runId = crypto.randomUUID();  // the run's own answer carries it, so it can be flagged before a reload gives the server's id
   const body = {
-    threadId: state.thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {},
+    threadId: state.thread, runId: state.runId, state: {}, tools: [], context: [], forwardedProps: {},
     messages: [{ id: crypto.randomUUID(), role: "user", content: text }],
   };
   const res = await authed("/chat", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal });
@@ -209,7 +239,7 @@ async function openThread(id) {
   state.items = [];
   try {
     const msgs = await api(`/threads/${encodeURIComponent(id)}/messages`);
-    state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : "bot", text: m.content }));
+    state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : "bot", text: m.content, runId: m.run_id, feedback: m.feedback }));
   } catch (err) { state.items = [{ type: "error", text: String(err.message || err) }]; }
   render(); loadThreads(); closeSidebarIfNarrow();
 }
