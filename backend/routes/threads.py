@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.orm import Session
 
 from backend.auth import current_user
 from backend.db import get_db
-from backend.models import Message, Thread, User
+from backend.models import Feedback, Message, Run, Thread, User
 from backend.schemas import MessageOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
+
+CORRECTION_PREFIX = "That is wrong. "  # backend/static/app.js sends this same text before the note: keep them equal
 
 
 @router.get("", response_model=list[ThreadOut])
@@ -23,6 +25,7 @@ async def delete_thread(thread_id: str, request: Request, db: Session = Depends(
     if thread is None or thread.user_id != user.id:
         raise HTTPException(404, "unknown thread")
     db.execute(delete(Message).where(Message.thread_id == thread_id))
+    db.execute(delete(Feedback).where(Feedback.thread_id == thread_id))  # a flag holds a quote of the person's paper: it goes with the conversation
     db.delete(thread)
     db.commit()
     agent = getattr(request.app.state, "chat_agent", None)
@@ -40,7 +43,22 @@ async def thread_messages(
         return []
     saved = db.scalars(select(Message).where(Message.thread_id == thread_id).order_by(Message.id)).all()
     if saved:
-        return [MessageOut(role=m.role, content=m.content) for m in saved]
+        answers = select(Feedback.run_id, Feedback.verdict).where(Feedback.thread_id == thread_id, Feedback.user_id == user.id, Feedback.kind == "answer")
+        verdicts = dict(db.execute(answers).tuples().all())
+        out = [MessageOut(role=m.role, content=m.content, run_id=m.run_id, feedback=verdicts.get(m.run_id) if m.run_id else None) for m in saved]
+        latest = next((m for m in reversed(out) if m.role == "assistant" and m.run_id), None)
+        if latest and latest.feedback is None:  # the page asks "fine, good or wrong?" only after a correction was really sent
+            run = db.get(Run, latest.run_id)
+            before = db.scalar(select(Run.id).where(Run.thread_id == thread_id, Run.user_id == user.id,
+                                                    tuple_(Run.started_at, Run.id) < tuple_(run.started_at, run.id))
+                               .order_by(Run.started_at.desc(), Run.id.desc()).limit(1)) if run else None
+            flag = db.scalar(select(Feedback).where(Feedback.run_id == before, Feedback.user_id == user.id, Feedback.kind == "answer",
+                                                    Feedback.verdict == "wrong")) if before else None
+            i = next(i for i, m in enumerate(saved) if m.run_id == latest.run_id)
+            asked = saved[i - 1].content if i > 0 and saved[i - 1].role == "user" else None
+            if flag and flag.note and asked is not None and asked.strip() == (CORRECTION_PREFIX + flag.note).strip():
+                latest.verdict_due_for = before
+        return out
     # Conversations from before the transcript table existed: rebuild what we can from the agent's memory
     # (which summarization may have trimmed).
     agent = getattr(request.app.state, "chat_agent", None)

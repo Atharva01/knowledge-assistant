@@ -109,10 +109,11 @@ def test_thread_history_returns_questions_and_answers_only(user_store, fake_rera
     install(ScriptedModel(replies=[call, AIMessage(content="first answer"), AIMessage(content="second answer")]))
     events("first question", thread="th-h", run="r1", msg="m1")
     events("second question", thread="th-h", run="r2", msg="m2")
-    assert client.get("/threads/th-h/messages").json() == [
-        {"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"},
-        {"role": "user", "content": "second question"}, {"role": "assistant", "content": "second answer"},
+    seen = client.get("/threads/th-h/messages").json()
+    assert [(m["role"], m["content"]) for m in seen] == [
+        ("user", "first question"), ("assistant", "first answer"), ("user", "second question"), ("assistant", "second answer"),
     ]  # the tool call and its result are not part of what the user saw
+    assert [bool(m["run_id"]) for m in seen] == [False, True, False, True]  # an answer says which run wrote it
     assert client.get("/threads/unknown/messages").json() == []
 
 

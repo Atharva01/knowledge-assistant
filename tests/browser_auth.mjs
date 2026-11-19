@@ -18,6 +18,9 @@ let accessSequence = 0;
 const usedRefresh = new Set();
 const accessTokens = new Set();
 const refreshLog = [];
+const flags = [];
+const chats = [];
+let failNextChat = false;  // the next /chat answers 429 once
 
 function findBrowser() {
   const candidates = process.platform === "win32"
@@ -86,6 +89,33 @@ const server = createServer(async (req, res) => {
       "set-cookie": "refresh_token=; Path=/auth; Max-Age=0; HttpOnly; SameSite=Strict",
     });
   }
+  if (req.method === "POST" && url.pathname === "/feedback") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    flags.push(JSON.parse(body));
+    return send(res, 201, { id: flags.length, run_id: flags.at(-1).run_id, kind: "answer", verdict: flags.at(-1).verdict });
+  }
+  if (req.method === "POST" && url.pathname === "/chat") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    if (failNextChat) { failNextChat = false; return send(res, 429, { detail: "quota used up" }); }
+    chats.push(JSON.parse(body));
+    const events = [{ type: "RUN_STARTED" }, { type: "TEXT_MESSAGE_START", messageId: "m" + chats.length },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: "m" + chats.length, delta: "210 cases." }, { type: "TEXT_MESSAGE_END", messageId: "m" + chats.length }, { type: "RUN_FINISHED" }];
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    return res.end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
+  }
+  if (req.method === "GET" && url.pathname === "/threads/t-flag/messages") {
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    return send(res, 200, [{ role: "user", content: "how many cases?" }, { role: "assistant", content: "285 cases", run_id: "run-9", feedback: null, verdict_due_for: null }]);
+  }
+  if (req.method === "GET" && url.pathname === "/threads/t-due/messages") {  // a corrected answer that nobody rated yet
+    if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    return send(res, 200, [{ role: "user", content: "how many cases?" }, { role: "assistant", content: "285 cases", run_id: "run-7", feedback: "wrong", verdict_due_for: null },
+      { role: "user", content: "That is wrong. It is 210." }, { role: "assistant", content: "210 cases", run_id: "run-8", feedback: null, verdict_due_for: "run-7" }]);
+  }
   if (url.pathname === "/auth/me" || url.pathname === "/documents" || url.pathname === "/documents/jobs" ||
       url.pathname === "/threads" || /^\/threads\/[^/]+\/messages$/.test(url.pathname)) {
     if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
@@ -123,7 +153,7 @@ class DevTools {
     const { sessionId } = await this.command("Target.attachToTarget", { targetId, flatten: true });
     await this.command("Page.enable", {}, sessionId);
     await this.command("Runtime.enable", {}, sessionId);
-    const tab = { sessionId };
+    const tab = { sessionId, targetId };
     await this.command("Page.navigate", { url }, sessionId);
     return tab;
   }
@@ -163,9 +193,20 @@ try {
 
   const activeFile = path.join(profile, "DevToolsActivePort");
   const startupEnd = Date.now() + 15000;
-  while (!existsSync(activeFile) && Date.now() < startupEnd) await delay(100);
-  assert.ok(existsSync(activeFile), `Browser did not start: ${browserPath}`);
-  const [port] = readFileSync(activeFile, "utf8").trim().split(/\r?\n/);
+  // On Windows the file can exist but still be locked while the browser writes it (EBUSY), so read it until it works.
+  let port;
+  let lastError;
+  while (!port && Date.now() < startupEnd) {
+    try {
+      port = readFileSync(activeFile, "utf8").trim().split(/\r?\n/)[0] || undefined;
+    } catch (err) {
+      // Only retry the expected errors (no file yet, or locked); fail at once on anything else.
+      if (!["ENOENT", "EBUSY", "EPERM"].includes(err.code)) throw err;
+      lastError = err;
+      await delay(100);
+    }
+  }
+  assert.ok(port, `Browser did not start: ${browserPath} (last error: ${lastError ? `${lastError.code} ${lastError.message}` : "none"})`);
   let version;
   while (Date.now() < startupEnd) {
     try {
@@ -184,7 +225,9 @@ try {
   const cdp = new DevTools(ws);
 
   const first = await cdp.tab(`${base}/login`);
-  await cdp.waitFor(first, "location.pathname", (value) => value === "/login", "login page");
+  // The path is /login before the page's own script has run (a stylesheet blocks it), and a submit sent in that gap is lost:
+  // wait until the page has finished loading.
+  await cdp.waitFor(first, "location.pathname + ' ' + document.readyState", (value) => value === "/login complete", "login page, loaded");
   await cdp.evaluate(first, `(() => {
     document.querySelector("#user").value = "tester";
     document.querySelector("#pass").value = "correct horse";
@@ -221,6 +264,42 @@ try {
   assert.equal(await cdp.evaluate(second, "location.pathname"), "/");
   console.log("PASS simultaneous refresh in two tabs");
 
+  // feedback is asked for at one moment only: after the person corrected an answer and the agent answered again
+  await cdp.command("Target.activateTarget", { targetId: first.targetId });  // a hidden tab does not paint, so the page would never draw
+  await cdp.evaluate(first, `localStorage.setItem("thread", "t-flag")`);
+  await cdp.command("Page.navigate", { url: `${base}/` }, first.sessionId);
+  await cdp.waitFor(first, `document.querySelectorAll("[data-correct]").length`, (n) => n === 1, "the quiet link under a saved answer");
+  assert.equal(await cdp.evaluate(first, `document.querySelectorAll("[data-rate], .rate").length`), 0);  // nothing is asked of the person
+  await cdp.evaluate(first, `document.querySelector("[data-correct]").click()`);
+  await cdp.waitFor(first, `!!document.querySelector(".flag-note input")`, Boolean, "the correction box");
+  // first try: the agent cannot be reached (429), so nothing is saved and the box stays open with the text
+  failNextChat = true;
+  await cdp.evaluate(first, `(() => { document.querySelector(".flag-note input").value = "it is 210"; document.querySelector(".flag-note").requestSubmit(); })()`);
+  await cdp.waitFor(first, `document.querySelector(".notice.error")?.textContent || ""`, (t) => t.includes("429"), "the error about the failed correction");
+  await cdp.waitFor(first, `document.querySelector(".flag-note input")?.value`, (v) => v === "it is 210", "the correction box open with the typed text");
+  assert.equal(flags.length, 0);  // nothing saved
+  assert.equal(chats.length, 0);
+  // second try: resend the same text
+  await cdp.evaluate(first, `document.querySelector(".flag-note").requestSubmit()`);
+  await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 3, "fine, good, wrong under the corrected answer");
+  assert.equal(chats.at(-1).messages[0].content, "That is wrong. it is 210");  // the correction goes to the agent first
+  assert.deepEqual(flags, [{ run_id: "run-9", kind: "answer", verdict: "wrong", note: "it is 210" }]);  // then it is saved
+  assert.deepEqual(await cdp.evaluate(first, `[...document.querySelectorAll("[data-rate]")].map((b) => b.textContent)`), ["Fine", "Good", "Wrong"]);
+  await cdp.evaluate(first, `document.querySelector("[data-rate='good']").click()`);
+  await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 0, "the question gone after the answer");
+  assert.deepEqual(flags.at(-1), { run_id: chats.at(-1).runId, kind: "answer", verdict: "good", corrects_run_id: "run-9" });
+  assert.match(await cdp.evaluate(first, `document.querySelector(".flag-said").textContent`), /good/);
+  console.log("PASS a correction is saved and sent, then the corrected answer is rated once");
+
+  // a person who left before rating comes back and is asked again
+  await cdp.evaluate(first, `localStorage.setItem("thread", "t-due")`);
+  await cdp.command("Page.navigate", { url: `${base}/` }, first.sessionId);
+  await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 3, "the question after a reload");
+  await cdp.evaluate(first, `document.querySelector("[data-rate='fine']").click()`);
+  await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 0, "the question gone after Fine");
+  assert.deepEqual(flags.at(-1), { run_id: "run-8", kind: "answer", verdict: "fine", corrects_run_id: "run-7" });
+  console.log("PASS the question comes back after a reload");
+
   await cdp.evaluate(first, `document.querySelector("#logout").click()`);
   await cdp.waitFor(first, "location.pathname", (value) => value === "/login", "logout redirect");
   assert.equal(await cdp.evaluate(second, "location.pathname"), "/");
@@ -230,5 +309,7 @@ try {
   if (browser && !browser.killed) browser.kill();
   await new Promise((resolve) => server.close(resolve));
   await delay(300);
-  rmSync(profile, { recursive: true, force: true });
+  // A temp folder: failing to delete it must never replace the real result. On Windows the browser can still hold files
+  // for a moment after it is killed (EPERM), so retry, then give up quietly.
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch {}
 }
