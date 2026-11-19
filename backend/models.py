@@ -82,11 +82,12 @@ class Feedback(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
     thread_id: Mapped[str] = mapped_column(index=True)
     kind: Mapped[str]  # "claim" | "citation" | "answer"
-    verdict: Mapped[str]  # "wrong" | "unsupported" | "ok"
+    verdict: Mapped[str]  # "wrong" (the person corrected the agent) | "fine" | "good" (said about an answer that followed a correction)
     source: Mapped[str | None]  # the cited file name, for a citation or claim
     heading: Mapped[str | None]  # the cited section heading
     quote: Mapped[str | None] = mapped_column(Text)  # the exact passage the flag is about
-    note: Mapped[str | None] = mapped_column(Text)  # the person's own words
+    note: Mapped[str | None] = mapped_column(Text)  # the person's own words: for "wrong", what the answer should have said
+    corrects_run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))  # set on a verdict about a corrected answer: the run that was wrong
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

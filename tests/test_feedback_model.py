@@ -14,9 +14,9 @@ def _check(db):
     db.add(user)
     db.flush()
     db.add(Run(id="r1", user_id=user.id, thread_id="t1", status="ok"))
-    db.add(Feedback(user_id=user.id, run_id="r1", thread_id="t1", kind="citation", verdict="unsupported",
+    db.add(Feedback(user_id=user.id, run_id="r1", thread_id="t1", kind="citation", verdict="wrong",
                     source="a.pdf", heading="Methods", quote="we trained for 10 epochs", note="the paper says 20"))
     db.commit()
     row = db.scalars(select(Feedback)).one()
-    assert (row.user_id, row.run_id, row.kind, row.verdict, row.source) == (user.id, "r1", "citation", "unsupported", "a.pdf")
+    assert (row.user_id, row.run_id, row.kind, row.verdict, row.source) == (user.id, "r1", "citation", "wrong", "a.pdf")
     assert row.created_at is not None

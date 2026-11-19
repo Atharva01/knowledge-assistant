@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import current_user
 from backend.db import get_db
-from backend.models import Feedback, Message, Thread, User
+from backend.models import Feedback, Message, Run, Thread, User
 from backend.schemas import MessageOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
@@ -43,7 +43,14 @@ async def thread_messages(
     if saved:
         answers = select(Feedback.run_id, Feedback.verdict).where(Feedback.thread_id == thread_id, Feedback.user_id == user.id, Feedback.kind == "answer")
         verdicts = dict(db.execute(answers).tuples().all())
-        return [MessageOut(role=m.role, content=m.content, run_id=m.run_id, feedback=verdicts.get(m.run_id) if m.run_id else None) for m in saved]
+        out = [MessageOut(role=m.role, content=m.content, run_id=m.run_id, feedback=verdicts.get(m.run_id) if m.run_id else None) for m in saved]
+        latest = next((m for m in reversed(out) if m.role == "assistant" and m.run_id), None)
+        if latest and latest.feedback is None:  # the page asks "fine, good or wrong?" only after a correction: the run before this one was flagged wrong
+            runs = list(db.scalars(select(Run.id).where(Run.thread_id == thread_id, Run.user_id == user.id).order_by(Run.started_at, Run.id)))
+            before = runs[runs.index(latest.run_id) - 1] if latest.run_id in runs and runs.index(latest.run_id) > 0 else None
+            if before and verdicts.get(before) == "wrong":
+                latest.verdict_due_for = before
+        return out
     # Conversations from before the transcript table existed: rebuild what we can from the agent's memory
     # (which summarization may have trimmed).
     agent = getattr(request.app.state, "chat_agent", None)

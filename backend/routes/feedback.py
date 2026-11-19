@@ -1,5 +1,10 @@
-"""POST /feedback: a person flags an answer, a claim or a citation of one of their runs (docs/designs/hitl-design.md, Part 1).
-Nothing here changes the agent. The rows only collect cases for the evidence gate and the citation check (python -m eval.from_feedback)."""
+"""POST /feedback: the person's verdicts (docs/designs/hitl-design.md, Part 1). Nothing here changes the agent. The rows only collect
+cases for the evidence gate and the citation check (python -m eval.from_feedback).
+
+The page asks for a verdict at one moment only: when the person corrected the agent and the agent has answered again.
+1. The person says an answer is wrong and writes what it should say: verdict "wrong", the note is the correction.
+2. The page sends the correction to the agent as the next message.
+3. The page asks about the new answer: "fine", "good" or "wrong". That verdict has `corrects_run_id` = the run that was wrong."""
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,8 +21,9 @@ router = APIRouter(prefix="/feedback", tags=["feedback"])
 
 class FeedbackIn(BaseModel):
     run_id: str = Field(max_length=64)  # the server's run id (saved with each answer), or the runId the page sent to /chat
+    verdict: Literal["wrong", "fine", "good"]
     kind: Literal["answer", "claim", "citation"] = "answer"
-    verdict: Literal["wrong", "unsupported", "ok"]
+    corrects_run_id: str | None = Field(default=None, max_length=64)  # only with "fine" or "good", and "wrong" after a correction
     source: str | None = Field(default=None, max_length=300)  # the cited file name (claim, citation)
     heading: str | None = Field(default=None, max_length=300)
     quote: str | None = Field(default=None, max_length=2000)  # the exact passage the flag is about
@@ -31,13 +37,20 @@ class FeedbackOut(BaseModel):
     verdict: str
 
 
-@router.post("", response_model=FeedbackOut, status_code=201)
-def flag(body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Feedback:
-    """Save a verdict. A person flags only their own runs (another user's run id gives 404). A second verdict on the same answer
-    replaces the first (people change their mind); claims and citations can be flagged many times."""
-    run = db.scalar(select(Run).where(Run.user_id == user.id, or_(Run.id == body.run_id, Run.client_run_id == body.run_id)))
+def own_run(db: Session, user: User, run_id: str) -> Run:
+    """The user's run with this server id or page-made id. Someone else's run, or none, gives 404."""
+    run = db.scalar(select(Run).where(Run.user_id == user.id, or_(Run.id == run_id, Run.client_run_id == run_id)))
     if run is None:
         raise HTTPException(404, "unknown run")
+    return run
+
+
+@router.post("", response_model=FeedbackOut, status_code=201)
+def flag(body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(current_user)) -> Feedback:
+    """Save a verdict. A person flags only their own runs. A second verdict on the same answer replaces the first (people change their
+    mind); claims and citations can be flagged many times."""
+    run = own_run(db, user, body.run_id)
+    earlier = own_run(db, user, body.corrects_run_id) if body.corrects_run_id else None
     row = None
     if body.kind == "answer":
         row = db.scalar(select(Feedback).where(Feedback.run_id == run.id, Feedback.user_id == user.id, Feedback.kind == "answer"))
@@ -45,5 +58,6 @@ def flag(body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(c
         row = Feedback(user_id=user.id, run_id=run.id, thread_id=run.thread_id, kind=body.kind)
         db.add(row)
     row.verdict, row.source, row.heading, row.quote, row.note = body.verdict, body.source, body.heading, body.quote, body.note
+    row.corrects_run_id = earlier.id if earlier else None
     db.commit()
     return row
