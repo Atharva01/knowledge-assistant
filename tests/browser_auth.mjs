@@ -20,6 +20,7 @@ const accessTokens = new Set();
 const refreshLog = [];
 const flags = [];
 const chats = [];
+let failNextChat = false;  // the next /chat answers 429 once
 
 function findBrowser() {
   const candidates = process.platform === "win32"
@@ -99,6 +100,7 @@ const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     if (!accessTokens.has(bearer(req))) return send(res, 401, { detail: "not logged in" });
+    if (failNextChat) { failNextChat = false; return send(res, 429, { detail: "quota used up" }); }
     chats.push(JSON.parse(body));
     const events = [{ type: "RUN_STARTED" }, { type: "TEXT_MESSAGE_START", messageId: "m" + chats.length },
       { type: "TEXT_MESSAGE_CONTENT", messageId: "m" + chats.length, delta: "210 cases." }, { type: "TEXT_MESSAGE_END", messageId: "m" + chats.length }, { type: "RUN_FINISHED" }];
@@ -151,7 +153,7 @@ class DevTools {
     const { sessionId } = await this.command("Target.attachToTarget", { targetId, flatten: true });
     await this.command("Page.enable", {}, sessionId);
     await this.command("Runtime.enable", {}, sessionId);
-    const tab = { sessionId };
+    const tab = { sessionId, targetId };
     await this.command("Page.navigate", { url }, sessionId);
     return tab;
   }
@@ -255,16 +257,25 @@ try {
   console.log("PASS simultaneous refresh in two tabs");
 
   // feedback is asked for at one moment only: after the person corrected an answer and the agent answered again
+  await cdp.command("Target.activateTarget", { targetId: first.targetId });  // a hidden tab does not paint, so the page would never draw
   await cdp.evaluate(first, `localStorage.setItem("thread", "t-flag")`);
   await cdp.command("Page.navigate", { url: `${base}/` }, first.sessionId);
   await cdp.waitFor(first, `document.querySelectorAll("[data-correct]").length`, (n) => n === 1, "the quiet link under a saved answer");
   assert.equal(await cdp.evaluate(first, `document.querySelectorAll("[data-rate], .rate").length`), 0);  // nothing is asked of the person
   await cdp.evaluate(first, `document.querySelector("[data-correct]").click()`);
   await cdp.waitFor(first, `!!document.querySelector(".flag-note input")`, Boolean, "the correction box");
+  // first try: the agent cannot be reached (429), so nothing is saved and the box stays open with the text
+  failNextChat = true;
   await cdp.evaluate(first, `(() => { document.querySelector(".flag-note input").value = "it is 210"; document.querySelector(".flag-note").requestSubmit(); })()`);
+  await cdp.waitFor(first, `document.querySelector(".notice.error")?.textContent || ""`, (t) => t.includes("429"), "the error about the failed correction");
+  await cdp.waitFor(first, `document.querySelector(".flag-note input")?.value`, (v) => v === "it is 210", "the correction box open with the typed text");
+  assert.equal(flags.length, 0);  // nothing saved
+  assert.equal(chats.length, 0);
+  // second try: resend the same text
+  await cdp.evaluate(first, `document.querySelector(".flag-note").requestSubmit()`);
   await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 3, "fine, good, wrong under the corrected answer");
-  assert.deepEqual(flags, [{ run_id: "run-9", kind: "answer", verdict: "wrong", note: "it is 210" }]);  // the correction is saved first
-  assert.equal(chats.at(-1).messages[0].content, "That is wrong. it is 210");  // then it goes to the agent
+  assert.equal(chats.at(-1).messages[0].content, "That is wrong. it is 210");  // the correction goes to the agent first
+  assert.deepEqual(flags, [{ run_id: "run-9", kind: "answer", verdict: "wrong", note: "it is 210" }]);  // then it is saved
   assert.deepEqual(await cdp.evaluate(first, `[...document.querySelectorAll("[data-rate]")].map((b) => b.textContent)`), ["Fine", "Good", "Wrong"]);
   await cdp.evaluate(first, `document.querySelector("[data-rate='good']").click()`);
   await cdp.waitFor(first, `document.querySelectorAll("[data-rate]").length`, (n) => n === 0, "the question gone after the answer");

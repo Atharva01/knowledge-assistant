@@ -101,7 +101,7 @@ function flagsHTML(item) {
   if (!item.runId || state.running) return "";
   const run = esc(item.runId);
   if (state.correcting?.runId === item.runId) {
-    return `<form class="flag-note" data-run="${run}"><input maxlength="500" required placeholder="What should it say?" aria-label="Correction">` +
+    return `<form class="flag-note" data-run="${run}"><input maxlength="500" required placeholder="What should it say?" aria-label="Correction" value="${esc(state.correcting.text || "")}">` +
       '<button type="submit">Send correction</button><button type="button" data-correct-cancel>Cancel</button></form>';
   }
   const rate = state.due?.runId === item.runId
@@ -114,11 +114,8 @@ async function postFeedback(body) {
   catch (err) { toast(`Could not save: ${err.message}`); return false; }
 }
 async function correct(runId, note) {
-  if (!(await postFeedback({ run_id: runId, kind: "answer", verdict: "wrong", note }))) return;
-  const item = state.items.find((i) => i.type === "bot" && i.runId === runId);
-  if (item) item.feedback = "wrong";
-  state.correcting = null;
-  await sendText(`That is wrong. ${note}`, runId);  // the agent answers again; the page then asks how the new answer is
+  // deliver first, save second: the wrong flag is saved only after the agent answered the correction
+  await sendText(`That is wrong. ${note}`, runId, note);  // the agent answers again; the page then asks how the new answer is
 }
 async function rate(verdict) {
   const { runId, earlier } = state.due;
@@ -224,7 +221,8 @@ async function submit() {
   await sendText(text);
 }
 // `corrects`: the run the person called wrong; if this run ends well, the page asks how its answer is.
-async function sendText(text, corrects) {
+// `note` is the correction text; if the run fails, the correction box opens again with it so the person can resend.
+async function sendText(text, corrects, note) {
   if (!state.items.length) state.title = text.slice(0, 60);
   state.due = null; state.correcting = null;
   state.items.push({ type: "user", text });
@@ -234,7 +232,12 @@ async function sendText(text, corrects) {
   catch (err) { ok = false; state.items.push(err.name === "AbortError" ? { type: "note", text: "Stopped." } : { type: "error", text: String(err.message || err) }); }
   for (const item of state.items) if (item.type === "activity") for (const c of item.calls) if (!c.done) c.skipped = true;
   const answered = state.items.some((i) => i.type === "bot" && i.runId === state.runId);
-  if (corrects && ok && answered) state.due = { runId: state.runId, earlier: corrects };
+  if (corrects && ok && answered) {
+    await postFeedback({ run_id: corrects, kind: "answer", verdict: "wrong", note }); // a failed save shows a toast; the person can still rate
+    const old = state.items.find((i) => i.type === "bot" && i.runId === corrects);
+    if (old) old.feedback = "wrong";
+    state.due = { runId: state.runId, earlier: corrects };
+  } else if (corrects) state.correcting = { runId: corrects, text: note };
   state.running = null; state.status = ""; render();
   $("#prompt").focus(); loadThreads(); // a new conversation shows up after its first question
 }
