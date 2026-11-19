@@ -159,13 +159,27 @@ try {
     "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
     "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
     "--remote-allow-origins=*", `--user-data-dir=${profile}`, "about:blank",
-  ], { stdio: "ignore" });
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  let browserLog = "";  // the browser's own complaints: without them a failed start says nothing
+  browser.stderr.on("data", (chunk) => { browserLog = (browserLog + chunk).slice(-2000); });
 
   const activeFile = path.join(profile, "DevToolsActivePort");
   const startupEnd = Date.now() + 15000;
-  while (!existsSync(activeFile) && Date.now() < startupEnd) await delay(100);
-  assert.ok(existsSync(activeFile), `Browser did not start: ${browserPath}`);
-  const [port] = readFileSync(activeFile, "utf8").trim().split(/\r?\n/);
+  // On Windows the file can exist but still be locked while the browser writes it (EBUSY), so read it until it works.
+  let port;
+  let lastError;
+  while (!port && Date.now() < startupEnd) {
+    try {
+      port = readFileSync(activeFile, "utf8").trim().split(/\r?\n/)[0] || undefined;
+    } catch (err) {
+      // Only retry the expected errors (no file yet, or locked); fail at once on anything else.
+      if (!["ENOENT", "EBUSY", "EPERM"].includes(err.code)) throw err;
+      lastError = err;
+      await delay(100);
+    }
+  }
+  assert.ok(port, `Browser did not start: ${browserPath} (exit code: ${browser.exitCode}, last error: ${lastError ? `${lastError.code} ${lastError.message}` : "none"})\n` +
+    `Browser output:\n${browserLog.slice(-1200) || "(none)"}`);
   let version;
   while (Date.now() < startupEnd) {
     try {
@@ -184,7 +198,9 @@ try {
   const cdp = new DevTools(ws);
 
   const first = await cdp.tab(`${base}/login`);
-  await cdp.waitFor(first, "location.pathname", (value) => value === "/login", "login page");
+  // The path is /login before the page's own script has run (a stylesheet blocks it), and a submit sent in that gap is lost:
+  // wait until the page has finished loading.
+  await cdp.waitFor(first, "location.pathname + ' ' + document.readyState", (value) => value === "/login complete", "login page, loaded");
   await cdp.evaluate(first, `(() => {
     document.querySelector("#user").value = "tester";
     document.querySelector("#pass").value = "correct horse";
@@ -230,5 +246,7 @@ try {
   if (browser && !browser.killed) browser.kill();
   await new Promise((resolve) => server.close(resolve));
   await delay(300);
-  rmSync(profile, { recursive: true, force: true });
+  // A temp folder: failing to delete it must never replace the real result. On Windows the browser can still hold files
+  // for a moment after it is killed (EPERM), so retry, then give up quietly.
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch {}
 }
