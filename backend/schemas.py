@@ -89,6 +89,8 @@ class ThreadOut(BaseModel):
 class MessageOut(BaseModel):
     role: str  # "user" | "assistant"
     content: str
+    run_id: str | None = None  # the run that wrote an answer: the page flags it with this id
+    feedback: str | None = None  # the person's verdict on this answer ("wrong" | "unsupported" | "ok"), if they gave one
 
 
 class JobOut(BaseModel):

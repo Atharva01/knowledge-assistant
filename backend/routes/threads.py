@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import current_user
 from backend.db import get_db
-from backend.models import Message, Thread, User
+from backend.models import Feedback, Message, Thread, User
 from backend.schemas import MessageOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
@@ -23,6 +23,7 @@ async def delete_thread(thread_id: str, request: Request, db: Session = Depends(
     if thread is None or thread.user_id != user.id:
         raise HTTPException(404, "unknown thread")
     db.execute(delete(Message).where(Message.thread_id == thread_id))
+    db.execute(delete(Feedback).where(Feedback.thread_id == thread_id))  # a flag holds a quote of the person's paper: it goes with the conversation
     db.delete(thread)
     db.commit()
     agent = getattr(request.app.state, "chat_agent", None)
@@ -40,7 +41,9 @@ async def thread_messages(
         return []
     saved = db.scalars(select(Message).where(Message.thread_id == thread_id).order_by(Message.id)).all()
     if saved:
-        return [MessageOut(role=m.role, content=m.content) for m in saved]
+        answers = select(Feedback.run_id, Feedback.verdict).where(Feedback.thread_id == thread_id, Feedback.user_id == user.id, Feedback.kind == "answer")
+        verdicts = dict(db.execute(answers).tuples().all())
+        return [MessageOut(role=m.role, content=m.content, run_id=m.run_id, feedback=verdicts.get(m.run_id) if m.run_id else None) for m in saved]
     # Conversations from before the transcript table existed: rebuild what we can from the agent's memory
     # (which summarization may have trimmed).
     agent = getattr(request.app.state, "chat_agent", None)
