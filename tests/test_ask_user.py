@@ -193,3 +193,15 @@ def test_the_lock_is_released_after_a_run_a_refused_request_and_a_failed_run():
     except Exception:
         pass
     assert chat.running == set()
+
+
+def test_with_the_daily_limit_used_up_by_the_question_the_answer_works_once_and_costs_nothing(_tmp_db, monkeypatch):
+    from app import settings
+    monkeypatch.setattr(settings, "QUOTA_CHATS_PER_DAY", 1)
+    install(ScriptedModel(replies=[asks(), AIMessage(content="You chose B."), AIMessage(content="never")]))
+    pause = pause_of(post("which paper?"))  # takes the only slot
+    assert chats_used(_tmp_db) == 1
+    post(None, run="r2", resume=resume_with(pause["id"]))  # free: the question already counted
+    assert raw_post(run="r3", resume=resume_with(pause["id"], "A")).status_code == 409  # one pause, one answer
+    assert raw_post(run="r4", text="and another").status_code == 429  # a new question is still refused
+    assert chats_used(_tmp_db) == 1
