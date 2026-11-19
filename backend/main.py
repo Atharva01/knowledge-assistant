@@ -18,7 +18,7 @@ from backend.auth import secret
 from backend.db import SessionLocal
 from backend.logs import RequestContext
 from backend.logs import configure as configure_logs
-from backend.routes import admin, ask, auth, chat, documents, metrics, ready, runs, threads
+from backend.routes import admin, ask, auth, chat, documents, feedback, metrics, ready, runs, threads
 
 
 @asynccontextmanager
@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
     trace.tidy(SessionLocal, settings.RUN_RETENTION_DAYS)  # likewise for agent runs, and delete the old ones
     warm_up()  # pay the ~15 s model load at startup, not on the first user request
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
-        app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False)
+        app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False, emit_interrupt_outcome=True)
         yield
 
 
@@ -86,6 +86,7 @@ app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(threads.router)
 app.include_router(runs.router)
+app.include_router(feedback.router)
 app.include_router(ready.router)
 app.include_router(metrics.router)
 

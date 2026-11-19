@@ -6,19 +6,22 @@ from ag_ui.core.types import RunAgentInput
 from ag_ui.encoder import EventEncoder
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from langchain_core.messages import AIMessage, ToolMessage
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend import quota, trace
 from backend.auth import current_user
 from backend.db import get_session_factory
 from backend.logs import request_id_var
-from backend.models import Message, Thread, User
+from backend.models import Message, Run, Thread, User
 
 router = APIRouter(tags=["chat"])
 
 
 def last_user_text(input_data: RunAgentInput) -> str | None:
-    return next((m.content for m in reversed(input_data.messages) if m.role == "user" and isinstance(m.content, str)), None)
+    answer = next((r.payload for r in input_data.resume or [] if isinstance(r.payload, str) and r.payload.strip()), None)
+    return answer or next((m.content for m in reversed(input_data.messages) if m.role == "user" and isinstance(m.content, str)), None)
 
 
 def remember_question(db: Session, input_data: RunAgentInput, user: User) -> None:
@@ -34,9 +37,36 @@ def remember_question(db: Session, input_data: RunAgentInput, user: User) -> Non
     db.commit()
 
 
+def config_of(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+async def open_pause(agent, thread_id: str):
+    """The agent's state for this thread when it is stopped at a question (ask_user), else None."""
+    state = await agent.graph.aget_state(config_of(thread_id))
+    return state if state.interrupts else None
+
+
+async def cancel_pause(agent, state, thread_id: str) -> None:
+    """The person sent a new message instead of answering: close the open question. Each tool call that was waiting gets a result
+    that says so (a model API refuses a history with an unanswered tool call), then the new message starts a normal run."""
+    msgs = state.values["messages"]
+    start = max((i for i, m in enumerate(msgs) if isinstance(m, AIMessage)), default=-1)
+    # A call that finished in the same step as the question has its result only as a pending write, which aupdate_state would drop:
+    # write that result again (same message id, so no duplicate). Only the calls without a result get the "not answered" text.
+    results = {m.tool_call_id: m for m in msgs[start + 1:] if isinstance(m, ToolMessage)}
+    done = [results.get(c["id"]) or ToolMessage(content="The person did not answer and asked something else.", tool_call_id=c["id"], name=c["name"])
+            for c in (msgs[start].tool_calls if start >= 0 else [])]
+    await agent.graph.aupdate_state(config_of(thread_id), {"messages": done}, as_node="tools")
+
+
 def is_reasoning(event) -> bool:
     """The model's hidden reasoning (REASONING_* events) is not for the UI."""
     return event.type.value.startswith("REASONING")
+
+
+# Thread ids with a /chat run in flight. In memory: this app runs as one process (with more, this needs a shared lock).
+running: set[str] = set()
 
 
 @router.post("/chat")
@@ -44,12 +74,38 @@ async def chat(
     input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory),
     user: User = Depends(current_user),
 ) -> StreamingResponse:
+    """One run per conversation at a time: a double click or a second tab would resume the same question twice."""
+    if input_data.thread_id in running:
+        raise HTTPException(409, "A run is already in progress for this conversation.")
+    running.add(input_data.thread_id)  # no await between the check and this line
+    try:
+        return await start_run(input_data, request, factory, user)
+    except BaseException:  # a request that fails before the stream starts must not leave the conversation locked
+        running.discard(input_data.thread_id)
+        raise
+
+
+async def start_run(input_data: RunAgentInput, request: Request, factory: sessionmaker, user: User) -> StreamingResponse:
     agent = getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
+    if input_data.resume:  # answering a question: it must be this person's thread and a question that is still open
+        with factory() as db:
+            thread = db.get(Thread, input_data.thread_id)
+            if thread is None or thread.user_id != user.id:
+                raise HTTPException(404, "unknown thread")
+        pause = await open_pause(agent, input_data.thread_id)
+        if pause is None or not {r.interrupt_id for r in input_data.resume} <= {i.id for i in pause.interrupts}:
+            raise HTTPException(409, "That question is no longer open: it was already answered, or you asked something else.")
     with factory() as db:
-        quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
+        if not input_data.resume:  # a resume answers a question that was already counted
+            quota.spend(db, user, "chats")  # a run counts once, not per tool call; a failed run still counts
         remember_question(db, input_data, user)  # ponytail: a quick blocking SQLite write inside the async handler; fine for a few users
+    if not input_data.resume and (pause := await open_pause(agent, input_data.thread_id)):
+        await cancel_pause(agent, pause, input_data.thread_id)
+        with factory() as db:
+            db.execute(update(Run).where(Run.thread_id == input_data.thread_id, Run.status == "paused").values(status="cancelled"))
+            db.commit()
     encoder = EventEncoder(accept=request.headers.get("accept", ""))  # the encoder ignores it
     recorder = trace.start(factory, user.id, input_data.thread_id, input_data.run_id, request_id_var.get())
     run = agent.clone()  # the adapter keeps per-run state on the instance, so every request needs its own copy
@@ -59,7 +115,7 @@ async def chat(
                   "metadata": {"user_id": user.id, "run_id": recorder.run_id, "request_id": request_id_var.get()}}
 
     async def events():
-        step, hidden, answers = "", set(), {}  # answers: message id -> text shown to the person, in order
+        step, hidden, answers, questions = "", set(), {}, []  # answers: message id -> text shown to the person, in order
         status = "cancelled"  # stays so when the person presses Stop: the generator is closed before the run ends
         try:
             async for event in run.run(input_data):
@@ -67,7 +123,9 @@ async def chat(
                 if kind == "RUN_ERROR":
                     status = "error"
                 elif kind == "RUN_FINISHED" and status != "error":
-                    status = "ok"
+                    stopped = getattr(event.outcome, "interrupts", None) or []  # not empty: the run waits for the person's answer
+                    status = "paused" if stopped else "ok"
+                    questions += [i.message for i in stopped if i.message]
                 if kind == "STEP_STARTED":
                     step = event.step_name
                 if kind.startswith("TEXT_MESSAGE"):
@@ -88,11 +146,16 @@ async def chat(
             status = "error"
             raise
         finally:  # also runs when the person presses Stop: keep whatever was already written
-            recorder.finish(status, "\n".join(answers.values()))
-            with factory() as db:
-                for text in answers.values():
-                    if text.strip():
-                        db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text, run_id=recorder.run_id))
-                db.commit()
+            try:
+                recorder.finish(status, "\n".join(answers.values()))
+                with factory() as db:
+                    for text in answers.values():
+                        if text.strip():
+                            db.add(Message(thread_id=input_data.thread_id, role="assistant", content=text, run_id=recorder.run_id))
+                    for text in questions:  # shown to the person as a question, not as an answer (plain text, see the page)
+                        db.add(Message(thread_id=input_data.thread_id, role="question", content=text, run_id=recorder.run_id))
+                    db.commit()
+            finally:  # last, so the next request sees the saved messages
+                running.discard(input_data.thread_id)
 
     return StreamingResponse(events(), media_type=encoder.get_content_type())

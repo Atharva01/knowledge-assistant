@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -59,7 +59,7 @@ class Run(Base):
     thread_id: Mapped[str] = mapped_column(index=True)
     client_run_id: Mapped[str | None]  # the AG-UI runId the browser sent
     request_id: Mapped[str | None]  # the X-Request-ID of the /chat request: joins this row to the log lines
-    status: Mapped[str]  # "running" | "ok" | "error" | "cancelled"
+    status: Mapped[str]  # "running" | "paused" | "ok" | "error" | "cancelled"
     error: Mapped[str | None]  # exception class name of the first failed step, never its message
     model: Mapped[str | None]
     input_tokens: Mapped[int] = mapped_column(default=0)
@@ -69,6 +69,27 @@ class Run(Base):
     unsupported_citations: Mapped[int] = mapped_column(default=0, server_default="0")  # how many of them are not "supported"
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Feedback(Base):
+    """A person's verdict on one answer, claim or citation of a run. Not used by the agent: it only collects cases for the evidence
+    gate and the citation check (docs/designs/hitl-design.md, Part 1). Holds a quote of the person's own paper, so it is private."""
+
+    __tablename__ = "feedback"
+    __table_args__ = (Index("uq_feedback_answer", "run_id", "user_id", unique=True, sqlite_where=text("kind = 'answer'")),)  # one verdict per answer
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    thread_id: Mapped[str] = mapped_column(index=True)
+    kind: Mapped[str]  # "claim" | "citation" | "answer"
+    verdict: Mapped[str]  # "wrong" (the person corrected the agent) | "fine" | "good" (said about an answer that followed a correction)
+    source: Mapped[str | None]  # the cited file name, for a citation or claim
+    heading: Mapped[str | None]  # the cited section heading
+    quote: Mapped[str | None] = mapped_column(Text)  # the exact passage the flag is about
+    note: Mapped[str | None] = mapped_column(Text)  # the person's own words: for "wrong", what the answer should have said
+    corrects_run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"))  # set on a verdict about a corrected answer: the run that was wrong
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class RunStep(Base):

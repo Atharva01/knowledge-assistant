@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from langchain_core.callbacks import dispatch_custom_event
 from langchain_core.documents import Document
 from langchain_core.tools import tool
+from langgraph.types import interrupt
 
 from app import settings
 from app.ingest import markdown_path
@@ -288,3 +289,11 @@ def web_fetch(url: str) -> str:
         return "Too many redirects."
     except (httpx.HTTPError, OSError, ValueError) as e:
         return f"Could not fetch the page: {e}"
+
+
+@tool
+def ask_user(question: str, options: list[str] | None = None) -> str:
+    """Ask the person ONE short question and wait for the answer. Use it only when the question fits several documents or has
+    no clear target. `options`: up to 4 short answers the person can pick (they may also type their own)."""
+    # the run stops here (the state is saved in the checkpointer); /chat resumes it, and the person's answer is this tool's result
+    return interrupt({"message": question[:300], "options": [str(o)[:80] for o in (options or [])[:4]]})
