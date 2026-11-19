@@ -154,3 +154,15 @@ def test_the_transcript_keeps_the_question_and_the_answer():
     assert client.get("/threads/t1/messages").json() == [
         {"role": "user", "content": "which paper?"}, {"role": "question", "content": "Which paper?"},
         {"role": "user", "content": "B"}, {"role": "assistant", "content": "You chose B."}]
+
+
+def test_a_new_message_does_not_give_a_finished_tool_call_a_second_result():
+    both = AIMessage(content="", tool_calls=[{"name": "list_documents", "args": {}, "id": "c0"},
+                                             {"name": "ask_user", "args": {"question": "Which?", "options": ["A"]}, "id": "c1"}])
+    model = ScriptedModel(replies=[both, AIMessage(content="four")])
+    install(model)
+    pause_of(post("which paper?"))
+    evs = post("never mind", run="r2")
+    assert "four" in "".join(e.get("delta", "") for e in evs)
+    ids = [m.tool_call_id for m in model.seen[-1] if isinstance(m, ToolMessage)]
+    assert sorted(ids) == ["c0", "c1"]  # one result per call, no duplicates

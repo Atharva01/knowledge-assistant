@@ -50,9 +50,13 @@ async def open_pause(agent, thread_id: str):
 async def cancel_pause(agent, state, thread_id: str) -> None:
     """The person sent a new message instead of answering: close the open question. Each tool call that was waiting gets a result
     that says so (a model API refuses a history with an unanswered tool call), then the new message starts a normal run."""
-    last = state.values["messages"][-1]
-    calls = last.tool_calls if isinstance(last, AIMessage) else []
-    done = [ToolMessage(content="The person did not answer and asked something else.", tool_call_id=c["id"], name=c["name"]) for c in calls]
+    msgs = state.values["messages"]
+    start = max((i for i, m in enumerate(msgs) if isinstance(m, AIMessage)), default=-1)
+    # A call that finished in the same step as the question has its result only as a pending write, which aupdate_state would drop:
+    # write that result again (same message id, so no duplicate). Only the calls without a result get the "not answered" text.
+    results = {m.tool_call_id: m for m in msgs[start + 1:] if isinstance(m, ToolMessage)}
+    done = [results.get(c["id"]) or ToolMessage(content="The person did not answer and asked something else.", tool_call_id=c["id"], name=c["name"])
+            for c in (msgs[start].tool_calls if start >= 0 else [])]
     await agent.graph.aupdate_state(config_of(thread_id), {"messages": done}, as_node="tools")
 
 
