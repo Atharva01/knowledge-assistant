@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.orm import Session
 
 from backend.auth import current_user
@@ -9,6 +9,8 @@ from backend.models import Feedback, Message, Run, Thread, User
 from backend.schemas import MessageOut, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
+
+CORRECTION_PREFIX = "That is wrong. "  # backend/static/app.js sends this same text before the note: keep them equal
 
 
 @router.get("", response_model=list[ThreadOut])
@@ -45,10 +47,16 @@ async def thread_messages(
         verdicts = dict(db.execute(answers).tuples().all())
         out = [MessageOut(role=m.role, content=m.content, run_id=m.run_id, feedback=verdicts.get(m.run_id) if m.run_id else None) for m in saved]
         latest = next((m for m in reversed(out) if m.role == "assistant" and m.run_id), None)
-        if latest and latest.feedback is None:  # the page asks "fine, good or wrong?" only after a correction: the run before this one was flagged wrong
-            runs = list(db.scalars(select(Run.id).where(Run.thread_id == thread_id, Run.user_id == user.id).order_by(Run.started_at, Run.id)))
-            before = runs[runs.index(latest.run_id) - 1] if latest.run_id in runs and runs.index(latest.run_id) > 0 else None
-            if before and verdicts.get(before) == "wrong":
+        if latest and latest.feedback is None:  # the page asks "fine, good or wrong?" only after a correction was really sent
+            run = db.get(Run, latest.run_id)
+            before = db.scalar(select(Run.id).where(Run.thread_id == thread_id, Run.user_id == user.id,
+                                                    tuple_(Run.started_at, Run.id) < tuple_(run.started_at, run.id))
+                               .order_by(Run.started_at.desc(), Run.id.desc()).limit(1)) if run else None
+            flag = db.scalar(select(Feedback).where(Feedback.run_id == before, Feedback.user_id == user.id, Feedback.kind == "answer",
+                                                    Feedback.verdict == "wrong")) if before else None
+            i = next(i for i, m in enumerate(saved) if m.run_id == latest.run_id)
+            asked = saved[i - 1].content if i > 0 and saved[i - 1].role == "user" else None
+            if flag and flag.note and asked is not None and asked.strip() == (CORRECTION_PREFIX + flag.note).strip():
                 latest.verdict_due_for = before
         return out
     # Conversations from before the transcript table existed: rebuild what we can from the agent's memory

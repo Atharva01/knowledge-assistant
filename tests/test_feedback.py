@@ -22,7 +22,7 @@ def answered(_tmp_db, tester):
         db.flush()
         db.add_all([Message(thread_id="t1", role="user", content="how many cases?"),
                     Message(thread_id="t1", role="assistant", content="285 (a.pdf, Data)", run_id="run-1"),
-                    Message(thread_id="t1", role="user", content="That is wrong. It is 210."),
+                    Message(thread_id="t1", role="user", content="That is wrong. it is 210"),
                     Message(thread_id="t1", role="assistant", content="210 (a.pdf, Data)", run_id="run-2")])
         db.commit()
 
@@ -95,6 +95,32 @@ def test_the_verdict_is_asked_for_only_after_a_correction(answered):
     assert [m["verdict_due_for"] for m in messages()] == [None, None, None, "run-1"]  # the corrected answer, and only it
     client.post("/feedback", json={"run_id": "run-2", "verdict": "fine", "corrects_run_id": "run-1"})
     assert [m["verdict_due_for"] for m in messages()] == [None] * 4  # answered: not asked again
+
+
+def _ask_instead(_tmp_db, text):
+    with _tmp_db() as db:
+        db.scalars(select(Message).where(Message.content.like("That is wrong.%"))).one().content = text
+        db.commit()
+
+
+def test_an_unrelated_question_after_a_flag_is_not_asked_about(answered, _tmp_db):
+    wrong()  # the flag was saved but the correction never reached the agent
+    _ask_instead(_tmp_db, "what is the dataset size?")
+    assert [m["verdict_due_for"] for m in messages()] == [None] * 4
+
+
+def test_a_correction_with_a_different_note_is_not_asked_about(answered, _tmp_db):
+    wrong(note="it is 999")
+    assert [m["verdict_due_for"] for m in messages()] == [None] * 4
+
+
+def test_runs_with_the_same_start_time_still_find_the_right_run_before(answered, _tmp_db):
+    with _tmp_db() as db:
+        for r in db.scalars(select(Run)):
+            r.started_at = datetime(2026, 1, 1, tzinfo=UTC)
+        db.commit()
+    wrong()
+    assert [m["verdict_due_for"] for m in messages()] == [None, None, None, "run-1"]
 
 
 def test_deleting_the_conversation_deletes_its_flags(answered, _tmp_db):
