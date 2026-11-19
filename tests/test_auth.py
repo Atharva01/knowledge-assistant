@@ -84,7 +84,8 @@ def test_conversations_are_private_to_their_owner(_tmp_db, tester):
                     Message(thread_id="mine", role="user", content="hello"), Message(thread_id="theirs", role="user", content="secret")])
         db.commit()
     assert [t["id"] for t in client.get("/threads").json()] == ["mine"]
-    assert client.get("/threads/mine/messages").json() == [{"role": "user", "content": "hello"}]
+    seen = client.get("/threads/mine/messages").json()
+    assert [(m["role"], m["content"]) for m in seen] == [("user", "hello")]
     assert client.get("/threads/theirs/messages").json() == []
     assert client.get("/threads/orphan/messages").json() == []
 
