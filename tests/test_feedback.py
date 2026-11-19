@@ -155,3 +155,39 @@ def test_a_later_wrong_does_not_wipe_the_link(answered, _tmp_db):
     with _tmp_db() as db:
         later = rows(db)[1]
         assert (later.verdict, later.note, later.corrects_run_id) == ("wrong", "still off", "run-1")
+
+
+def test_the_database_allows_one_answer_verdict_per_run_and_user(answered, _tmp_db, tester):
+    from sqlalchemy.exc import IntegrityError
+    with _tmp_db() as db:
+        def add(kind):
+            db.add(Feedback(user_id=tester.id, run_id="run-1", thread_id="t1", kind=kind, verdict="wrong"))
+            db.flush()
+        add("answer")
+        add("claim")  # claims and citations can be many
+        add("claim")
+        add("citation")
+        add("citation")
+        with pytest.raises(IntegrityError):
+            add("answer")
+
+
+def test_two_clicks_that_both_miss_the_row_still_give_one_row(answered, _tmp_db, tester, monkeypatch):
+    import backend.routes.feedback as fb
+    real = fb.answer_row
+    calls = []
+
+    def racing(db, user, run):
+        if not calls:  # the first look finds nothing, and the other request inserts its row before ours
+            calls.append(1)
+            with _tmp_db() as other:
+                other.add(Feedback(user_id=user.id, run_id=run.id, thread_id=run.thread_id, kind="answer", verdict="fine"))
+                other.commit()
+            return None
+        return real(db, user, run)
+
+    monkeypatch.setattr(fb, "answer_row", racing)
+    assert client.post("/feedback", json={"run_id": "run-1", "verdict": "wrong", "note": "it is 210"}).status_code == 201
+    with _tmp_db() as db:
+        (row,) = rows(db)
+        assert (row.verdict, row.note) == ("wrong", "it is 210")

@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.auth import current_user
@@ -75,11 +76,19 @@ def flag(body: FeedbackIn, db: Session = Depends(get_db), user: User = Depends(c
         earlier = own_run(db, user, body.corrects_run_id)
         check_link(db, user, run, earlier)
     row = answer_row(db, user, run) if body.kind == "answer" else None
-    if row is None:
-        row = Feedback(user_id=user.id, run_id=run.id, thread_id=run.thread_id, kind=body.kind)
-        db.add(row)
-    row.verdict, row.source, row.heading, row.quote, row.note = body.verdict, body.source, body.heading, body.quote, body.note
-    if earlier:  # a later "wrong" without the link keeps the link the earlier rating had
-        row.corrects_run_id = earlier.id
-    db.commit()
-    return row
+    for attempt in range(2):
+        if row is None:
+            row = Feedback(user_id=user.id, run_id=run.id, thread_id=run.thread_id, kind=body.kind)
+            db.add(row)
+        row.verdict, row.source, row.heading, row.quote, row.note = body.verdict, body.source, body.heading, body.quote, body.note
+        if earlier:  # a later "wrong" without the link keeps the link the earlier rating had
+            row.corrects_run_id = earlier.id
+        try:
+            db.commit()
+            return row
+        except IntegrityError:  # a double click: the other request inserted the answer row first, so update that one
+            db.rollback()
+            row = answer_row(db, user, run) if body.kind == "answer" else None
+            if row is None or attempt:
+                raise
+    raise AssertionError("unreachable")

@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -76,6 +76,7 @@ class Feedback(Base):
     gate and the citation check (docs/designs/hitl-design.md, Part 1). Holds a quote of the person's own paper, so it is private."""
 
     __tablename__ = "feedback"
+    __table_args__ = (Index("uq_feedback_answer", "run_id", "user_id", unique=True, sqlite_where=text("kind = 'answer'")),)  # one verdict per answer
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)

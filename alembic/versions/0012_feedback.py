@@ -43,10 +43,12 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f('ix_feedback_run_id'), ['run_id'], unique=False)
         batch_op.create_index(batch_op.f('ix_feedback_thread_id'), ['thread_id'], unique=False)
         batch_op.create_index(batch_op.f('ix_feedback_user_id'), ['user_id'], unique=False)
+    op.create_index('uq_feedback_answer', 'feedback', ['run_id', 'user_id'], unique=True, sqlite_where=sa.text("kind = 'answer'"))
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_index('uq_feedback_answer', table_name='feedback')
     with op.batch_alter_table('feedback', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_feedback_user_id'))
         batch_op.drop_index(batch_op.f('ix_feedback_thread_id'))
