@@ -71,6 +71,7 @@ AGENT_SUBAGENTS = (os.environ.get("AGENT_SUBAGENTS") or "false").strip().lower()
 AGENT_SUBAGENT_CALLS = int(os.environ.get("AGENT_SUBAGENT_CALLS") or 6)  # most reader sub-agents the lead agent may start for one question
 AGENT_SUBAGENT_TOOL_CALLS = int(os.environ.get("AGENT_SUBAGENT_TOOL_CALLS") or 4)  # most tool calls one reader sub-agent may make
 SUBAGENT_MAX_CHARS = int(os.environ.get("SUBAGENT_MAX_CHARS") or 2500)  # a reader's answer is cut to this many characters before the lead sees it
+HITL_PAUSE_MINUTES = int(os.environ.get("HITL_PAUSE_MINUTES") or 30)  # minutes a paused run (ask_user) waits for the person, then it expires; not used yet
 CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # largest PDF one upload may carry, then 413
