@@ -159,7 +159,9 @@ try {
     "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
     "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
     "--remote-allow-origins=*", `--user-data-dir=${profile}`, "about:blank",
-  ], { stdio: "ignore" });
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  let browserLog = "";  // the browser's own complaints: without them a failed start says nothing
+  browser.stderr.on("data", (chunk) => { browserLog = (browserLog + chunk).slice(-2000); });
 
   const activeFile = path.join(profile, "DevToolsActivePort");
   const startupEnd = Date.now() + 15000;
@@ -176,7 +178,8 @@ try {
       await delay(100);
     }
   }
-  assert.ok(port, `Browser did not start: ${browserPath} (last error: ${lastError ? `${lastError.code} ${lastError.message}` : "none"})`);
+  assert.ok(port, `Browser did not start: ${browserPath} (exit code: ${browser.exitCode}, last error: ${lastError ? `${lastError.code} ${lastError.message}` : "none"})\n` +
+    `Browser output:\n${browserLog.slice(-1200) || "(none)"}`);
   let version;
   while (Date.now() < startupEnd) {
     try {
