@@ -1,8 +1,9 @@
 """Turn corrections into eval cases.   python -m eval.from_feedback [--out eval/feedback.jsonl]
 
-One line per "wrong" flag: the question, the answer that was wrong, what the person said it should be (the correction), the cited
-file, heading and quote if any, and the outcome: how the person rated the corrected answer ("fine", "good", "wrong"), or null if they
-never said. A case with a "wrong" outcome is a question the agent could not fix even with help. A quote comes from the person's own
+One line per correction (a "wrong" flag with a note): the question, the answer that was wrong, what the person said it should be
+(the correction), the cited file, heading and quote if any, and the outcome: how the person rated the corrected answer ("fine",
+"good", "wrong"), or null if they never said. A "wrong" rating with no note is not a case: it is only the outcome of the case it
+rates. A case with a "wrong" outcome is a question the agent could not fix even with help. A quote comes from the person's own
 paper, so the output file is private: it is in .gitignore. No model calls."""
 import argparse
 import json
@@ -31,7 +32,7 @@ def question_of(db: Session, answer: Message | None) -> str | None:
 
 def cases(db: Session) -> list[dict]:
     out = []
-    for f in db.scalars(select(Feedback).where(Feedback.verdict == "wrong").order_by(Feedback.id)):
+    for f in db.scalars(select(Feedback).where(Feedback.verdict == "wrong", Feedback.note.is_not(None), Feedback.note != "").order_by(Feedback.id)):
         bad = answer_of(db, f.run_id)
         later = db.scalar(select(Feedback.verdict).where(Feedback.corrects_run_id == f.run_id).order_by(Feedback.id.desc()).limit(1))
         out.append({"q": question_of(db, bad), "bad_answer": bad.content if bad else None, "correction": f.note, "kind": f.kind,
