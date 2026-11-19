@@ -165,10 +165,18 @@ try {
   const startupEnd = Date.now() + 15000;
   // On Windows the file can exist but still be locked while the browser writes it (EBUSY), so read it until it works.
   let port;
+  let lastError;
   while (!port && Date.now() < startupEnd) {
-    try { port = readFileSync(activeFile, "utf8").trim().split(/\r?\n/)[0] || undefined; } catch { await delay(100); }
+    try {
+      port = readFileSync(activeFile, "utf8").trim().split(/\r?\n/)[0] || undefined;
+    } catch (err) {
+      // Only retry the expected errors (no file yet, or locked); fail at once on anything else.
+      if (!["ENOENT", "EBUSY", "EPERM"].includes(err.code)) throw err;
+      lastError = err;
+      await delay(100);
+    }
   }
-  assert.ok(port, `Browser did not start: ${browserPath}`);
+  assert.ok(port, `Browser did not start: ${browserPath} (last error: ${lastError ? `${lastError.code} ${lastError.message}` : "none"})`);
   let version;
   while (Date.now() < startupEnd) {
     try {
