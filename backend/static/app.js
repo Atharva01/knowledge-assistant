@@ -59,8 +59,9 @@ function toast(message) {
 const later = window.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (f) => setTimeout(f, 16);
 
 // ---------- state ----------
-// items, in display order: {type:"user"|"bot", text} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
-const state = { thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
+// pause: the question the agent is waiting on, {id, message, options}, or null
+// items, in display order: {type:"user"|"bot"|"question", text} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
+const state = { pause: null, thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
 store("thread", state.thread);
 
 // ---------- what the agent did: friendly labels for its tools ----------
@@ -87,6 +88,7 @@ function itemHTML(item) {
   switch (item.type) {
     case "user": return `<div class="message user">${esc(item.text)}</div>`;
     case "bot": return `<div class="message assistant"><div class="message-label">${MARK} Assistant</div><div class="markdown">${markdown(item.text)}</div></div>`;
+    case "question": return `<div class="message assistant"><div class="message-label">${MARK} Assistant asks</div><div class="plain">${esc(item.text)}</div></div>`;  // plain text on purpose: the question comes from the model
     case "error": return `<div class="notice error">${esc(item.text)}</div>`;
     case "note": return `<div class="notice">${esc(item.text)}</div>`;
     case "activity": return `<div class="activity"><div class="activity-heading">${MARK} Activity</div>${item.calls.map(callHTML).join("")}</div>`;
@@ -105,10 +107,21 @@ function render() {
   const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 140; // follow the answer only if the reader is at the bottom
   $("#messages").innerHTML = state.items.map(itemHTML).join("");
   $("#run-status").innerHTML = state.status ? `<div class="working"><span class="spinner"></span> ${esc(state.status)}</div>` : "";
+  renderPause();
   document.body.classList.toggle("has-messages", state.items.length > 0);
   $("#breadcrumb").textContent = state.title || "New conversation";
   if (stick) box.scrollTop = box.scrollHeight;
   updateComposer();
+}
+// The answer card: one button per option the agent offered, and a box for a typed answer. Shown while a question is open.
+function renderPause() {
+  const p = state.pause, box = $("#pause");
+  if (!p || state.running) { box.innerHTML = ""; return; }
+  box.innerHTML = '<div class="pause-card"><div class="pause-label">Choose an answer, or type your own</div>' +
+    (p.options.length ? `<div class="pause-options">${p.options.map((o, i) => `<button type="button" data-answer="${i}">${esc(o)}</button>`).join("")}</div>` : "") +
+    '<form id="pause-form"><input id="pause-text" maxlength="500" autocomplete="off" placeholder="Your answer"><button type="submit">Answer</button></form></div>';
+  box.querySelectorAll("[data-answer]").forEach((b) => b.addEventListener("click", () => answer(p.options[+b.dataset.answer])));
+  $("#pause-form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("#pause-text").value.trim(); if (t) answer(t); });
 }
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; later(() => { drawQueued = false; render(); }); } // many text deltas, one redraw per frame
@@ -139,20 +152,30 @@ function handleEvent(e, calls) {
     }
     case "TOOL_CALL_ARGS": if (calls[e.toolCallId]) calls[e.toolCallId].args += e.delta; break;
     case "TOOL_CALL_RESULT": if (calls[e.toolCallId]) { calls[e.toolCallId].result = e.content || ""; calls[e.toolCallId].done = true; } break;
-    case "RUN_FINISHED": for (const c of Object.values(calls)) if (!c.done) c.skipped = true; break; // blocked by the tool-call limit: it never got a result
+    case "RUN_FINISHED": {
+      const asked = e.outcome?.type === "interrupt" ? e.outcome.interrupts?.[0] : null;
+      if (asked) {  // the agent stopped to ask the person: the question goes into the conversation, the card below it takes the answer
+        const raw = asked.metadata?.langgraph?.raw || {};
+        state.pause = { id: asked.id, message: String(asked.message || raw.message || ""), options: Array.isArray(raw.options) ? raw.options.map(String) : [] };
+        state.items.push({ type: "question", text: state.pause.message });
+      } else for (const c of Object.values(calls)) if (!c.done) c.skipped = true; // blocked by the tool-call limit: it never got a result
+      break;
+    }
     case "RUN_ERROR": state.items.push({ type: "error", text: "Error: " + e.message }); break;
   }
   draw();
 }
 
-async function ask(text, signal) {
+function chatBody(messages, resume) {
+  return { threadId: state.thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {}, messages, ...(resume ? { resume } : {}) };
+}
+async function stream(body, signal) {
   const calls = {};
-  const body = {
-    threadId: state.thread, runId: crypto.randomUUID(), state: {}, tools: [], context: [], forwardedProps: {},
-    messages: [{ id: crypto.randomUUID(), role: "user", content: text }],
-  };
   const res = await authed("/chat", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal });
-  if (!res.ok) throw new Error(`/chat returned ${res.status}`);
+  if (!res.ok) {
+    let detail = ""; try { detail = (await res.json()).detail || ""; } catch {}
+    throw new Error(typeof detail === "string" && detail ? detail : `/chat returned ${res.status}`);
+  }
   const reader = res.body.getReader(), decoder = new TextDecoder();
   let buf = "";
   for (;;) {
@@ -174,9 +197,14 @@ async function submit() {
   if (!text) return;
   $("#prompt").value = ""; resize();
   if (!state.items.length) state.title = text.slice(0, 60);
+  await run(text, chatBody([{ id: crypto.randomUUID(), role: "user", content: text }]));  // a new message also closes an open question (the server does that)
+}
+function answer(text) { return run(text, chatBody([], [{ interruptId: state.pause.id, status: "resolved", payload: text }])); }
+async function run(text, body) {
+  state.pause = null;
   state.items.push({ type: "user", text });
   state.running = new AbortController(); state.status = "Getting started"; render();
-  try { await ask(text, state.running.signal); }
+  try { await stream(body, state.running.signal); }
   catch (err) { state.items.push(err.name === "AbortError" ? { type: "note", text: "Stopped." } : { type: "error", text: String(err.message || err) }); }
   for (const item of state.items) if (item.type === "activity") for (const c of item.calls) if (!c.done) c.skipped = true;
   state.running = null; state.status = ""; render();
@@ -204,19 +232,20 @@ $("#history").addEventListener("click", (e) => {
 function stopRunning() { if (state.running) state.running.abort(); }
 async function openThread(id) {
   stopRunning();
-  state.thread = id; store("thread", id); state.open.clear(); state.status = "";
+  state.thread = id; store("thread", id); state.open.clear(); state.status = ""; state.pause = null;
   state.title = state.threads.find((t) => t.id === id)?.title || "";
   state.items = [];
   try {
     const msgs = await api(`/threads/${encodeURIComponent(id)}/messages`);
-    state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : "bot", text: m.content }));
+    state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : m.role === "question" ? "question" : "bot", text: m.content }));
+    state.pause = await api(`/threads/${encodeURIComponent(id)}/pause`);  // a question left open: its card comes back
   } catch (err) { state.items = [{ type: "error", text: String(err.message || err) }]; }
   render(); loadThreads(); closeSidebarIfNarrow();
 }
 function newThread() {
   stopRunning();
   state.thread = crypto.randomUUID(); store("thread", state.thread);
-  state.title = ""; state.items = []; state.status = ""; state.open.clear();
+  state.title = ""; state.items = []; state.status = ""; state.open.clear(); state.pause = null;
   render(); loadThreads(); closeSidebarIfNarrow(); $("#prompt").focus();
 }
 function confirmDeleteThread(t) {
