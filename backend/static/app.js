@@ -59,9 +59,9 @@ function toast(message) {
 const later = window.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (f) => setTimeout(f, 16);
 
 // ---------- state ----------
-// flagging: {runId, verdict} while the person writes a note for a flag; runId: the id the page sent for the run now streaming
+// correcting: {runId} while the person writes a correction; due: {runId, earlier} while the page waits for fine/good/wrong; runId: the id the page sent for the run now streaming
 // items, in display order: {type:"user"|"bot", text, runId?, feedback?} | {type:"activity", calls:[...]} | {type:"error"|"note", text}
-const state = { flagging: null, runId: "", thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
+const state = { correcting: null, due: null, runId: "", thread: store("thread") || crypto.randomUUID(), title: "", items: [], status: "", running: null, docs: [], threads: [], open: new Set(), jobs: new Map() };
 store("thread", state.thread);
 
 // ---------- what the agent did: friendly labels for its tools ----------
@@ -94,32 +94,50 @@ function itemHTML(item) {
   }
   return "";
 }
-// Under each finished answer: the person's verdict. "Wrong" and "Not supported" take an optional note, "Looks right" is sent at once.
-const VERDICTS = [["ok", "Looks right"], ["wrong", "Wrong"], ["unsupported", "Not supported"]];
+// Feedback is asked for at one moment only. The person says an answer is wrong and writes what it should say; that goes to the agent
+// as the next message. Then, under the corrected answer, the page asks once: fine, good or wrong?
+const RATINGS = [["fine", "Fine"], ["good", "Good"], ["wrong", "Wrong"]];
 function flagsHTML(item) {
   if (!item.runId || state.running) return "";
-  const open = state.flagging?.runId === item.runId ? state.flagging : null;
-  return '<div class="flags">' + VERDICTS.map(([v, label]) =>
-    `<button type="button" class="flag${item.feedback === v ? " chosen" : ""}" data-flag="${v}" data-run="${esc(item.runId)}" aria-pressed="${item.feedback === v}">${label}</button>`).join("") +
-    (open ? `<form class="flag-note" data-run="${esc(item.runId)}"><input maxlength="500" placeholder="What is wrong? (optional)" aria-label="Note"><button type="submit">Send</button><button type="button" data-flag-cancel>Cancel</button></form>` : "") + "</div>";
+  const run = esc(item.runId);
+  if (state.correcting?.runId === item.runId) {
+    return `<form class="flag-note" data-run="${run}"><input maxlength="500" required placeholder="What should it say?" aria-label="Correction">` +
+      '<button type="submit">Send correction</button><button type="button" data-correct-cancel>Cancel</button></form>';
+  }
+  const rate = state.due?.runId === item.runId
+    ? `<div class="rate">Is this corrected answer: ${RATINGS.map(([v, label]) => `<button type="button" data-rate="${v}">${label}</button>`).join("")}</div>` : "";
+  const said = item.feedback && item.feedback !== "wrong" ? `<span class="flag-said">You rated this: ${esc(item.feedback)}</span>` : "";
+  return `${rate}<div class="flags">${said}<button type="button" class="flag" data-correct="${run}">This is wrong</button></div>`;
 }
-async function sendFlag(runId, verdict, note) {
+async function postFeedback(body) {
+  try { await api("/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return true; }
+  catch (err) { toast(`Could not save: ${err.message}`); return false; }
+}
+async function correct(runId, note) {
+  if (!(await postFeedback({ run_id: runId, kind: "answer", verdict: "wrong", note }))) return;
   const item = state.items.find((i) => i.type === "bot" && i.runId === runId);
-  try {
-    await api("/feedback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run_id: runId, kind: "answer", verdict, note: note || null }) });
-    if (item) item.feedback = verdict;
-    toast("Thanks, saved.");
-  } catch (err) { toast(`Could not save: ${err.message}`); }
-  state.flagging = null; render();
+  if (item) item.feedback = "wrong";
+  state.correcting = null;
+  await sendText(`That is wrong. ${note}`, runId);  // the agent answers again; the page then asks how the new answer is
+}
+async function rate(verdict) {
+  const { runId, earlier } = state.due;
+  if (!(await postFeedback({ run_id: runId, kind: "answer", verdict, corrects_run_id: earlier }))) return;
+  const item = state.items.find((i) => i.type === "bot" && i.runId === runId);
+  if (item) item.feedback = verdict;
+  state.due = null; toast("Thanks, saved."); render();
 }
 $("#messages").addEventListener("click", (e) => {
-  const flag = e.target.closest("[data-flag]");
-  if (flag) { const { flag: verdict, run } = flag.dataset; if (verdict === "ok") sendFlag(run, verdict, ""); else { state.flagging = { runId: run, verdict }; render(); } }
-  if (e.target.closest("[data-flag-cancel]")) { state.flagging = null; render(); }
+  const start = e.target.closest("[data-correct]"), vote = e.target.closest("[data-rate]");
+  if (start) { state.correcting = { runId: start.dataset.correct }; render(); }
+  if (vote) rate(vote.dataset.rate);
+  if (e.target.closest("[data-correct-cancel]")) { state.correcting = null; render(); }
 });
 $("#messages").addEventListener("submit", (e) => {
-  const form = e.target.closest(".flag-note"); if (!form || !state.flagging) return;
-  e.preventDefault(); sendFlag(form.dataset.run, state.flagging.verdict, form.querySelector("input").value.trim());
+  const form = e.target.closest(".flag-note"); if (!form) return;
+  e.preventDefault();
+  const note = form.querySelector("input").value.trim();
+  if (note) correct(form.dataset.run, note);
 });
 
 function callHTML(call) {
@@ -203,12 +221,20 @@ async function submit() {
   const text = $("#prompt").value.trim();
   if (!text) return;
   $("#prompt").value = ""; resize();
+  await sendText(text);
+}
+// `corrects`: the run the person called wrong; if this run ends well, the page asks how its answer is.
+async function sendText(text, corrects) {
   if (!state.items.length) state.title = text.slice(0, 60);
+  state.due = null; state.correcting = null;
   state.items.push({ type: "user", text });
   state.running = new AbortController(); state.status = "Getting started"; render();
+  let ok = true;
   try { await ask(text, state.running.signal); }
-  catch (err) { state.items.push(err.name === "AbortError" ? { type: "note", text: "Stopped." } : { type: "error", text: String(err.message || err) }); }
+  catch (err) { ok = false; state.items.push(err.name === "AbortError" ? { type: "note", text: "Stopped." } : { type: "error", text: String(err.message || err) }); }
   for (const item of state.items) if (item.type === "activity") for (const c of item.calls) if (!c.done) c.skipped = true;
+  const answered = state.items.some((i) => i.type === "bot" && i.runId === state.runId);
+  if (corrects && ok && answered) state.due = { runId: state.runId, earlier: corrects };
   state.running = null; state.status = ""; render();
   $("#prompt").focus(); loadThreads(); // a new conversation shows up after its first question
 }
@@ -234,19 +260,21 @@ $("#history").addEventListener("click", (e) => {
 function stopRunning() { if (state.running) state.running.abort(); }
 async function openThread(id) {
   stopRunning();
-  state.thread = id; store("thread", id); state.open.clear(); state.status = "";
+  state.thread = id; store("thread", id); state.open.clear(); state.status = ""; state.due = null; state.correcting = null;
   state.title = state.threads.find((t) => t.id === id)?.title || "";
   state.items = [];
   try {
     const msgs = await api(`/threads/${encodeURIComponent(id)}/messages`);
     state.items = msgs.map((m) => ({ type: m.role === "user" ? "user" : "bot", text: m.content, runId: m.run_id, feedback: m.feedback }));
+    const due = msgs.find((m) => m.verdict_due_for);  // a corrected answer nobody rated yet: ask again
+    if (due) state.due = { runId: due.run_id, earlier: due.verdict_due_for };
   } catch (err) { state.items = [{ type: "error", text: String(err.message || err) }]; }
   render(); loadThreads(); closeSidebarIfNarrow();
 }
 function newThread() {
   stopRunning();
   state.thread = crypto.randomUUID(); store("thread", state.thread);
-  state.title = ""; state.items = []; state.status = ""; state.open.clear();
+  state.title = ""; state.items = []; state.status = ""; state.open.clear(); state.due = null; state.correcting = null;
   render(); loadThreads(); closeSidebarIfNarrow(); $("#prompt").focus();
 }
 function confirmDeleteThread(t) {

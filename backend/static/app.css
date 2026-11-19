@@ -180,10 +180,13 @@ dialog::backdrop { background: #0b141866; backdrop-filter: blur(3px); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
-/* the person's verdict on an answer */
-.flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.flag, .flag-note button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; cursor: pointer; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); }
-.flag:hover, .flag-note button:hover { background: var(--hover); color: var(--fg); }
-.flag.chosen { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
-.flag-note { display: flex; gap: 6px; flex: 1 1 100%; }
+/* feedback: one quiet link under an answer; after a correction, one question about the new answer */
+.flags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.flag, .flag-note button, .rate button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; cursor: pointer; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); }
+.flag { border-color: transparent; padding-left: 0; }
+.flag:hover, .flag-note button:hover, .rate button:hover { background: var(--hover); color: var(--fg); }
+.flag-said { font-size: 12px; color: var(--muted); }
+.rate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding: 10px 12px; background: var(--accent-soft); border-radius: 10px; font-size: 13px; }
+.rate button { border-color: var(--accent); color: var(--fg); background: var(--card); }
+.flag-note { display: flex; gap: 6px; margin-top: 10px; }
 .flag-note input { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--card); color: var(--fg); }
