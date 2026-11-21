@@ -1,10 +1,11 @@
 # Deploying to AWS
 
-One EC2 instance runs three containers (app, Ollama for embeddings, Caddy for HTTPS) from `docker-compose.yml`.
+One EC2 instance runs the containers in `docker-compose.yml` (app, Qdrant, Caddy for HTTPS). Ollama (embeddings) runs on the instance itself, installed by `user_data`, with its models on the data disk.
 Terraform builds everything around it. All data lives on a separate encrypted disk, snapshotted nightly.
 
 ## Try it locally first
 
+Ollama is not in compose: install it on your machine and pull the embedding model first (`ollama pull nomic-embed-text:v1.5`). On Linux it must listen beyond 127.0.0.1 so the container can reach it (`OLLAMA_HOST=0.0.0.0`); Docker Desktop (Windows, Mac) needs nothing extra.
 ```
 echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
 echo "QDRANT_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env   # compose refuses to start without it

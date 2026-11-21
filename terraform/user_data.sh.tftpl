@@ -22,6 +22,23 @@ mount -a
 mkdir -p /data/app /data/ollama /data/caddy /data/qdrant
 chown 1000:1000 /data/app   # uid 1000 = the user inside the app image
 
+# ---- Ollama (embeddings) runs on the host, not in Docker; the app container reaches it as host.docker.internal ----
+# 0.0.0.0 so the container can connect; the security group opens web ports only, so port 11434 is not reachable from outside.
+# Models live on the data disk (/data/ollama) and survive replacing the instance.
+curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.31.2 sh
+chown -R ollama:ollama /data/ollama
+mkdir -p /etc/systemd/system/ollama.service.d
+cat > /etc/systemd/system/ollama.service.d/override.conf <<'CONF'
+[Service]
+Environment="OLLAMA_HOST=0.0.0.0:11434"
+Environment="OLLAMA_MODELS=/data/ollama"
+CONF
+systemctl daemon-reload
+systemctl enable ollama
+systemctl restart ollama
+for i in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 2; done
+ollama pull nomic-embed-text:v1.5   # keep in step with EMBED_MODEL in app/settings.py
+
 # ---- the stack ----
 mkdir -p /opt/app
 echo '${compose_b64}' | base64 -d > /opt/app/docker-compose.yml
