@@ -25,6 +25,7 @@ chown 1000:1000 /data/app   # uid 1000 = the user inside the app image
 # ---- Ollama (embeddings) runs on the host, not in Docker; the app container reaches it as host.docker.internal ----
 # 0.0.0.0 so the container can connect; the security group opens web ports only, so port 11434 is not reachable from outside.
 # Models live on the data disk (/data/ollama) and survive replacing the instance.
+dnf install -y zstd   # Ollama's installer needs it to unpack the release
 curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.31.2 sh
 chown -R ollama:ollama /data/ollama
 mkdir -p /etc/systemd/system/ollama.service.d
@@ -37,7 +38,12 @@ systemctl daemon-reload
 systemctl enable ollama
 systemctl restart ollama
 for i in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 2; done
-ollama pull nomic-embed-text:v1.5   # keep in step with EMBED_MODEL in app/settings.py
+# A failed pull must not stop the setup: the stack and update.sh below still have to be written. /ready reports a missing model.
+for i in 1 2 3 4 5; do
+  ollama pull nomic-embed-text:v1.5 && break   # keep in step with EMBED_MODEL in app/settings.py
+  echo "ollama pull failed (attempt $i of 5). If all fail, run on the server: ollama pull nomic-embed-text:v1.5"
+  sleep 10
+done
 
 # ---- the stack ----
 mkdir -p /opt/app

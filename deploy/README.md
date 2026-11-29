@@ -5,7 +5,7 @@ Terraform builds everything around it. All data lives on a separate encrypted di
 
 ## Try it locally first
 
-Ollama is not in compose: install it on your machine and pull the embedding model first (`ollama pull nomic-embed-text:v1.5`). On Linux it must listen beyond 127.0.0.1 so the container can reach it (`OLLAMA_HOST=0.0.0.0`); Docker Desktop (Windows, Mac) needs nothing extra.
+Ollama is not in compose: install it on your machine and pull the embedding model first (`ollama pull nomic-embed-text:v1.5`). On Linux it must listen beyond 127.0.0.1 so the container can reach it. Ollama has no authentication, so bind it to Docker's bridge address, not to every interface: set `OLLAMA_HOST=172.17.0.1:11434` for the Ollama service (check the address with `ip -4 addr show docker0`), and use the same variable for `ollama pull`. `0.0.0.0` also works, but then anyone on your network can use it unless a firewall blocks port 11434. Docker Desktop (Windows, Mac) needs nothing extra.
 ```
 echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
 echo "QDRANT_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env   # compose refuses to start without it
@@ -54,6 +54,8 @@ The stack also starts a `qdrant` container (a vector database written in Rust). 
 
 ## Limits to know about
 
+- On the server, Ollama listens on `0.0.0.0:11434` without authentication. The security group opens web ports only; do not add a rule that opens 11434.
+- First boot runs Ollama's install script from `ollama.com` as root. The Ollama version is pinned, but the script is not, and this setup verifies no checksum.
 - One server: a crash or a replacement means a few minutes of downtime. Chroma allows one writer, so it cannot be scaled out. Qdrant removes that limit for the database only: the app itself still has to run as one process (upload jobs and the ingest lock live in memory).
 - `JWT_SECRET` and the Qdrant API key are stored in the Terraform state file (local by default). Keep `terraform.tfstate` private.
 - A changed `docker-compose.yml`, `Caddyfile` or `user_data.sh.tftpl` replaces the instance on the next `apply`
