@@ -69,3 +69,20 @@ jobs:
             gh pr comment ${{ github.event.issue.number }} --body-file review.md
           claude_args: |
             --allowedTools "Read,Grep,Glob,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
+
+      # Removes the command from the conversation, but only after a review from this run is on the pull request.
+      # If none is there, the command stays and the run fails.
+      - name: Delete the /claude-review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments
+          TRIGGER: repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}
+          SINCE: ${{ github.event.comment.created_at }}
+        run: |
+          reviews=$(gh api --paginate "$COMMENTS?since=$SINCE&per_page=100" \
+            --jq '.[] | select(.user.type == "Bot" and .created_at >= env.SINCE and (.body | startswith("## Claude review"))) | .id')
+          if [ -z "$reviews" ]; then
+            echo "::error::No review comment was posted, so the /claude-review comment is kept."
+            exit 1
+          fi
+          gh api --method DELETE "$TRIGGER"
