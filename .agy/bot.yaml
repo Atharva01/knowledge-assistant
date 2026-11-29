@@ -1,0 +1,35 @@
+# Antigravity Code Review Bot
+# Triggered when the repo owner comments "/review" on a PR.
+
+name: rag-one-shot-review-bot
+description: AI-powered PR code review for rag-one-shot
+
+model:
+  provider: vertex
+  name: gemini-2.5-pro
+
+trigger:
+  events:
+    - issue_comment
+  condition:
+    body_regex: '^/review\s*$'
+    author_association: OWNER
+
+actions:
+  - name: review
+    type: review
+    prompt: |
+      You are a senior Python/RAG engineer reviewing this pull request.
+
+      Focus on:
+      • Bugs, logic errors, and off-by-one mistakes
+      • Security issues (SQL injection, credential leaks, unsafe deserialization)
+      • Performance problems (unnecessary DB round-trips, O(n²) loops, memory leaks)
+      • Python best practices (type hints, proper exception handling, f-string usage)
+      • RAG-specific concerns (embedding model mismatches, chunking strategy, retrieval quality)
+      • Test coverage gaps
+
+      Style:
+      • Be concise — one bullet per finding
+      • Classify each finding as 🔴 Critical, 🟡 Warning, or 🔵 Suggestion
+      • End with a brief overall summary and a recommendation (approve / request changes)
