@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "integration/**"]
+    branches: [main]  # integration/** is covered by its pull request; a push trigger on top ran every job twice
   pull_request:
   workflow_dispatch:
 
