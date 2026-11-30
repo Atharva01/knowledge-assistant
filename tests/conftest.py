@@ -1,5 +1,7 @@
+import functools
 import gc
 import json
+import os
 
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -11,6 +13,32 @@ from ragrefine import Refiner
 from ragrefine.rerank import SentenceTransformersReranker
 
 from app import retrieve, settings, vectorstore
+
+# Files whose behaviour does not depend on the vector store. The Qdrant CI job (VECTOR_BACKEND=qdrant) skips them: the Chroma job already runs them.
+# A new test file is not listed here, so it runs in both jobs until someone decides otherwise. test_trace.py stays in both on purpose.
+CHROMA_ONLY = {
+    "test_audit.py", "test_auth.py", "test_embeddings.py", "test_eval.py", "test_eval_metrics.py", "test_feedback.py", "test_from_feedback.py",
+    "test_hitl_spike.py", "test_inference.py", "test_jobs.py", "test_logs.py", "test_markdown.py", "test_metrics.py", "test_migrate_to_qdrant.py",
+    "test_pdf_engine.py", "test_quota.py", "test_ready.py", "test_refresh.py", "test_roles.py", "test_runs_api.py",
+    "test_vectorstore.py",  # parametrized over both stores by itself, and CI runs it again against a real Qdrant server
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.environ.get("VECTOR_BACKEND") != "qdrant":
+        return
+    skip = pytest.mark.skip(reason="does not depend on the vector store; runs in the Chroma job")
+    for item in items:
+        if item.path.name in CHROMA_ONLY:
+            item.add_marker(skip)
+
+
+@functools.cache
+def _tester_hash() -> str:
+    """One scrypt hash for the whole session: hashing it per test cost ~50 ms each."""
+    from backend.auth import hash_password
+
+    return hash_password("correct horse")
 
 
 class ScriptedModel(BaseChatModel):
@@ -74,14 +102,14 @@ def settle(client, timeout=10):
 @pytest.fixture(autouse=True)
 def tester(_tmp_db, monkeypatch):
     """Every test is logged in as the user 'tester' unless it removes the override (tests/test_auth.py does)."""
-    from backend.auth import current_user, hash_password
+    from backend.auth import current_user
     from backend.main import app
     from backend.models import User
 
     monkeypatch.setenv("JWT_SECRET", "t" * 40)
     monkeypatch.delenv("SIGNUP_CLOSED", raising=False)  # sign-up is open unless a test closes it
     with _tmp_db() as db:
-        user = User(username="tester", password_hash=hash_password("correct horse"))
+        user = User(username="tester", password_hash=_tester_hash())
         db.add(user)
         db.commit()
     app.dependency_overrides[current_user] = lambda: user
