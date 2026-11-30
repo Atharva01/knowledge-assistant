@@ -46,6 +46,9 @@ stronger side on backend hardening.
 **Decision.** One EC2 instance runs the app, Ollama (embeddings) and Caddy (HTTPS) from one compose file. Terraform creates the
 server, a separate encrypted data disk with nightly snapshots, the secrets in SSM Parameter Store, and a budget alert.
 
+**Update (2026-11-29).** This replaces "from one compose file" above for Ollama: it now runs on the instance itself, installed by
+`user_data`. The compose file runs the app, Qdrant and Caddy.
+
 **Alternatives.** Vercel (cannot run the local models, long ingests or a persistent disk); ECS/Fargate, RDS, ALB and NAT
 (each adds a fixed monthly cost this app does not need).
 

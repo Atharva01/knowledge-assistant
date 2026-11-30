@@ -1,27 +1,7 @@
-# Local:   docker compose up --build         (then open http://localhost, needs a .env with JWT_SECRET and QDRANT_API_KEY)
+# Local:   ollama pull nomic-embed-text:v1.5 && docker compose up --build   (then open http://localhost; .env needs JWT_SECRET and QDRANT_API_KEY)
+#          Ollama runs on the host, not in compose. On AWS terraform/ installs it on the instance.
 # On AWS:  the same file, with APP_IMAGE pointing at ECR and DATA_ROOT=/data (set in /opt/app/.env by terraform/)
 services:
-  ollama:
-    image: ollama/ollama:0.31.2
-    restart: unless-stopped
-    volumes:
-      - ${DATA_ROOT:-./data}/ollama:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      retries: 12
-
-  # one-shot: downloads the embedding model into the volume (a no-op once it is there)
-  ollama-pull:
-    image: ollama/ollama:0.31.2
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["ollama", "pull", "nomic-embed-text:v1.5"]  # keep in step with EMBED_MODEL in app/settings.py
-    restart: "no"
-
   # The vector database (Rust), used when VECTOR_BACKEND=qdrant. Only the app talks to it, over plain REST/HTTP on port 6333, and no port is
   # published: it is reachable from this compose network only. The API key keeps anything else on that network out. No TLS inside the host.
   qdrant:
@@ -40,12 +20,14 @@ services:
         UV_SYNC_ARGS: ${UV_SYNC_ARGS:-}
     restart: unless-stopped
     depends_on:
-      ollama-pull:
-        condition: service_completed_successfully
       qdrant:
         condition: service_started
+    # Ollama (embeddings) runs on the host, not in a container: host.docker.internal is the host on Docker Desktop, and the
+    # host-gateway line makes the same name work on Linux (where Ollama must listen on 0.0.0.0 or the docker bridge, not only 127.0.0.1)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_HOST: http://host.docker.internal:11434  # fixed on purpose: a shell/.env OLLAMA_HOST meant for the host would break the container
       # chroma (the default) until the data is copied with `python -m backend.migrate_to_qdrant`; then set VECTOR_BACKEND=qdrant in .env
       VECTOR_BACKEND: ${VECTOR_BACKEND:-chroma}
       QDRANT_URL: http://qdrant:6333

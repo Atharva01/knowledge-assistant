@@ -48,8 +48,42 @@ aws ecr get-login-password --region ${region} | docker login --username AWS --pa
 docker compose pull
 docker compose up -d --remove-orphans
 docker image prune -f
+# The embedding model (a no-op once it is there). Last, so the warning is at the end of the output deploy.sh shows. Keep in step with EMBED_MODEL.
+# On first boot Ollama is installed after this script has run, so the warning is expected there.
+HOME=/root OLLAMA_HOST=172.17.0.1:11434 ollama pull nomic-embed-text:v1.5 2>&1 | tail -n 3 || echo "WARNING: could not pull the embedding model. Uploads and searches fail without it (/ready shows ollama). Check Ollama, then run update.sh again."
 SCRIPT
 chmod 700 /opt/app/update.sh
 
 # The image is not in the registry until you run deploy/deploy.sh for the first time, so a failure here is expected then.
 /opt/app/update.sh || echo "update.sh failed: push the image with deploy/deploy.sh, then it will start"
+
+# ---- Ollama (embeddings) runs on the host, not in Docker; the app container reaches it as host.docker.internal ----
+# Last on purpose: if the install fails, the stack files and update.sh already exist and update.sh has already run.
+# It has no authentication, so it binds to Docker's bridge address only (not 127.0.0.1, not the VPC address). The container's
+# host.docker.internal (host-gateway) resolves to that address. The bridge exists only once Docker is up, hence After= below.
+# Models live on the data disk (/data/ollama) and survive replacing the instance.
+dnf install -y zstd   # Ollama's installer needs it to unpack the release
+curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.31.2 sh
+chown -R ollama:ollama /data/ollama
+mkdir -p /etc/systemd/system/ollama.service.d
+cat > /etc/systemd/system/ollama.service.d/override.conf <<'CONF'
+[Unit]
+Wants=docker.service
+After=docker.service
+
+[Service]
+Environment="OLLAMA_HOST=172.17.0.1:11434"
+Environment="OLLAMA_MODELS=/data/ollama/models"
+CONF
+systemctl daemon-reload
+systemctl enable ollama
+systemctl restart ollama
+export OLLAMA_HOST=172.17.0.1:11434   # for the ollama CLI below: its default, 127.0.0.1, has no listener
+for i in $(seq 1 30); do curl -fs "http://$OLLAMA_HOST/api/tags" >/dev/null && break; sleep 2; done
+# A failed pull does not fail the setup: update.sh pulls again on every run, and /ready reports a missing model.
+# HOME: cloud-init may leave it unset, and the ollama 0.31.2 CLI panics at start without HOME or OLLAMA_MODELS.
+for i in 1 2 3 4 5; do
+  HOME=/root ollama pull nomic-embed-text:v1.5 && break   # keep in step with EMBED_MODEL in app/settings.py
+  echo "ollama pull failed (attempt $i of 5). If all fail, run on the server: HOME=/root OLLAMA_HOST=172.17.0.1:11434 ollama pull nomic-embed-text:v1.5"
+  sleep 10
+done

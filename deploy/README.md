@@ -1,17 +1,18 @@
 # Deploying to AWS
 
-One EC2 instance runs three containers (app, Ollama for embeddings, Caddy for HTTPS) from `docker-compose.yml`.
+One EC2 instance runs the containers in `docker-compose.yml` (app, Qdrant, Caddy for HTTPS). Ollama (embeddings) runs on the instance itself, installed by `user_data`, with its models on the data disk.
 Terraform builds everything around it. All data lives on a separate encrypted disk, snapshotted nightly.
 
 ## Try it locally first
 
+Ollama is not in compose: install it on your machine and pull the embedding model first (`ollama pull nomic-embed-text:v1.5`). On Linux it must listen beyond 127.0.0.1 so the container can reach it. Ollama has no authentication, so bind it to Docker's bridge address, not to every interface: set `OLLAMA_HOST=172.17.0.1:11434` for the Ollama service (check the address with `ip -4 addr show docker0`), and use the same variable for `ollama pull`. Everything else on your machine that uses Ollama then needs it too, including the app run without Docker and `pytest -m integration`, because their default is 127.0.0.1. Make the Ollama service start after Docker (`After=docker.service`), or the bridge address may not exist yet after a reboot. `0.0.0.0` also works, but then anyone on your network can use it unless a firewall blocks port 11434. Docker Desktop (Windows, Mac) needs nothing extra.
 ```
 echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
 echo "QDRANT_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env   # compose refuses to start without it
 echo "DEEPSEEK_API_KEY=sk-..." >> .env
 docker compose up --build        # then open http://localhost
 ```
-Data goes to `./data/`. The first start downloads the embedding model, the reranker and (on the first upload) Docling's models.
+Data goes to `./data/`. The first start downloads the reranker and (on the first upload) Docling's models. The embedding model is not downloaded for you: pull it yourself, as above.
 
 ## Deploy
 
@@ -34,7 +35,7 @@ Open `terraform output url`. Create the first account with a shell on the server
 (`terraform output shell_command`, then `docker compose -f /opt/app/docker-compose.yml exec app python -m backend.create_user <name>`),
 because sign-up is closed by default (`signup_closed = true`).
 
-Every later code change: run `deploy/deploy.sh` again.
+Every later code change: run `deploy/deploy.sh` again. Each run also pulls the embedding model; if that fails, the run still succeeds and prints a `WARNING` at the end of the server output.
 
 ## What it costs (rough, check the AWS calculator for your region)
 
@@ -53,6 +54,9 @@ The stack also starts a `qdrant` container (a vector database written in Rust). 
 
 ## Limits to know about
 
+- On the server, Ollama has no authentication and listens only on Docker's bridge address (`172.17.0.1:11434`), so containers and processes on the server can still use it. The `ollama` command defaults to 127.0.0.1: on the server run it as `OLLAMA_HOST=172.17.0.1:11434 ollama list`. The security group opens web ports only; do not add a rule that opens 11434.
+- Ollama is installed on first boot only, as the last step. If the install fails, the rest of the server is set up but nothing retries it: read `/var/log/rag-setup.log`, then repair it on the server or replace the instance.
+- First boot runs Ollama's install script from `ollama.com` as root. The Ollama version is pinned, but the script is not, and this setup verifies no checksum.
 - One server: a crash or a replacement means a few minutes of downtime. Chroma allows one writer, so it cannot be scaled out. Qdrant removes that limit for the database only: the app itself still has to run as one process (upload jobs and the ingest lock live in memory).
 - `JWT_SECRET` and the Qdrant API key are stored in the Terraform state file (local by default). Keep `terraform.tfstate` private.
 - A changed `docker-compose.yml`, `Caddyfile` or `user_data.sh.tftpl` replaces the instance on the next `apply`

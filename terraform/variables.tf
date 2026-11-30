@@ -5,7 +5,7 @@ variable "region" {
 }
 
 variable "instance_type" {
-  description = "t3.large = 2 vCPU / 8 GB: Docling, the reranker and the Ollama embedding model share one machine. 4 GB is too tight."
+  description = "t3.large = 2 vCPU / 8 GB: Docling, the reranker and the Ollama embedding model (installed on the host) share one machine. 4 GB is too tight."
   type        = string
   default     = "t3.large"
 }

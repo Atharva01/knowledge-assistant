@@ -1,5 +1,5 @@
-# The app image: FastAPI backend + the static chat UI. Ollama (embeddings) and Caddy (HTTPS) are separate
-# containers, see docker-compose.yml. Everything that must survive a restart lives in /data (a mounted volume).
+# The app image: FastAPI backend + the static chat UI. Caddy (HTTPS) and Qdrant are separate
+# containers, see docker-compose.yml; Ollama (embeddings) runs on the host. Everything that must survive a restart lives in /data (a mounted volume).
 
 FROM python:3.13-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
