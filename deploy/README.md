@@ -54,7 +54,7 @@ The stack also starts a `qdrant` container (a vector database written in Rust). 
 
 ## Limits to know about
 
-- On the server, Ollama listens on `0.0.0.0:11434` without authentication. The security group opens web ports only; do not add a rule that opens 11434.
+- On the server, Ollama has no authentication and listens only on Docker's bridge address (`172.17.0.1:11434`), so containers and processes on the server can still use it. The `ollama` command defaults to 127.0.0.1: on the server run it as `OLLAMA_HOST=172.17.0.1:11434 ollama list`. The security group opens web ports only; do not add a rule that opens 11434.
 - First boot runs Ollama's install script from `ollama.com` as root. The Ollama version is pinned, but the script is not, and this setup verifies no checksum.
 - One server: a crash or a replacement means a few minutes of downtime. Chroma allows one writer, so it cannot be scaled out. Qdrant removes that limit for the database only: the app itself still has to run as one process (upload jobs and the ingest lock live in memory).
 - `JWT_SECRET` and the Qdrant API key are stored in the Terraform state file (local by default). Keep `terraform.tfstate` private.
