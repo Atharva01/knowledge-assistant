@@ -28,11 +28,20 @@ def warm_up() -> None:
 def retrieve(
     query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None, owner: int | None = None
 ) -> list[Document]:
+    """The passages of `retrieve_scored`, without the score."""
+    return retrieve_scored(query, k, n, source, owner)[0]
+
+
+def retrieve_scored(
+    query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None, owner: int | None = None
+) -> tuple[list[Document], float]:
     """Dense top-n from the owner's collection, reranked by a cross-encoder; returns the best k stored chunks.
-    `source` (a PDF file name) restricts the search to one document."""
+    `source` (a PDF file name) restricts the search to one document.
+    The number is the reranker's score for the best chunk (higher is stronger): -inf when nothing was found, inf when the
+    reranker gave no score, so that a missing score never makes a search look weak (see agent/gate.py)."""
     hits = get_vector_store(owner).search(query, k=n, source=source)
     if not hits:  # empty store: skip loading the model
-        return []
+        return [], float("-inf")
     by_id = {doc.id: doc for doc, _ in hits}
     candidates = CandidateSet(
         name="chroma",
@@ -42,4 +51,5 @@ def retrieve(
         ),
     )
     result = _refiner().refine(query=query, candidate_set=candidates, top_k=k)
-    return [by_id[rc.candidate.id] for rc in result.candidates]
+    best = result.candidates[0].signals.get("neural") if result.candidates else None
+    return [by_id[rc.candidate.id] for rc in result.candidates], best.score if best else float("inf")

@@ -38,3 +38,13 @@ def test_source_filter_restricts_the_search(store, fake_rerank):
     ])
     assert [d.id for d in r.retrieve("q", source="b.pdf")] == ["b:0"]  # a.pdf has the better passage but is filtered out
     assert {d.id for d in r.retrieve("q")} == {"a:0", "b:0"}
+
+
+def test_retrieve_scored_returns_the_best_reranker_score(store, fake_rerank):
+    fill(store)
+    docs, score = r.retrieve_scored("anything", k=3, n=10)
+    assert docs[0].id == "h:7" and score == 3.0  # FakeCrossEncoder counts 'needle'
+
+
+def test_retrieve_scored_on_an_empty_store_is_the_weakest_score(store):
+    assert r.retrieve_scored("q") == ([], float("-inf"))
