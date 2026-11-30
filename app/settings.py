@@ -72,6 +72,13 @@ AGENT_SUBAGENT_CALLS = int(os.environ.get("AGENT_SUBAGENT_CALLS") or 6)  # most 
 AGENT_SUBAGENT_TOOL_CALLS = int(os.environ.get("AGENT_SUBAGENT_TOOL_CALLS") or 4)  # most tool calls one reader sub-agent may make
 SUBAGENT_MAX_CHARS = int(os.environ.get("SUBAGENT_MAX_CHARS") or 2500)  # a reader's answer is cut to this many characters before the lead sees it
 HITL_READER_LIMIT = int(os.environ.get("HITL_READER_LIMIT") or 3)  # most read_paper sub-agents that start without the person approving the list; not used yet
+# query gate (agent/gate.py, docs/designs/query-gate-design.md): labels a /chat message before any LLM call; off unless set to true
+QUERY_GATE = (os.environ.get("QUERY_GATE") or "false").strip().lower() in {"1", "true", "yes"}
+GATE_MODEL = (os.environ.get("GATE_MODEL") or "laya:421m-typed-decisions-bf16").strip()  # an Ollama decision model (Ollama 0.40+)
+# an "unclear" message is sent back only if the best reranker score is below this; tied to RERANK_MODEL, measure again if that changes
+GATE_MIN_RERANK = float(os.environ.get("GATE_MIN_RERANK") or -6.0)
+GATE_TIMEOUT = 10.0  # seconds for one label; the first call after the model loads takes several
+GATE_MAX_CHARS = 600  # a longer message is not vague: it skips the model
 CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # largest PDF one upload may carry, then 413
