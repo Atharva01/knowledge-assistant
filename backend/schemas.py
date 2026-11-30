@@ -127,7 +127,7 @@ class StepOut(BaseModel):
     """One step of an agent run (see backend/trace.py). Holds tool arguments and sizes, never prompts or results."""
     model_config = ConfigDict(from_attributes=True)
     seq: int
-    kind: str  # "prefetch" | "llm" | "tool" | "summarize"
+    kind: str  # "gate" | "prefetch" | "llm" | "tool" | "summarize"
     name: str
     status: str  # "ok" | "error" | "cancelled"
     error: str | None

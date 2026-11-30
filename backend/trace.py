@@ -163,6 +163,10 @@ class RunRecorder(AsyncCallbackHandler):
                 self.seen.setdefault(_norm(source), set()).update([_norm(heading)] if heading else [])
         elif name == "prefetch":  # sent by agent/graph.py once the automatic search has finished
             self.note_prefetch(int(data["duration_ms"]), list(data["chunk_ids"]), str(data.get("text", "")))
+        elif name == "gate":  # sent by agent/graph.py when the query gate has decided; it carries no message text
+            self._save(self._step("gate", data["action"], duration_ms=int(data["duration_ms"]),
+                                  detail={k: data[k] for k in ("label", "rule", "score", "error")},
+                                  started_at=datetime.now(UTC) - timedelta(milliseconds=int(data["duration_ms"]))))
 
     def note_prefetch(self, duration_ms: int, chunk_ids: list[str], text: str = "") -> None:
         """The automatic search before the model call: one step with the ids of the passages it found (also used by /ask)."""

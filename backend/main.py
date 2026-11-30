@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 
+from agent import gate
 from agent.graph import build_agent, open_checkpointer
 from alembic import command
 from app import settings, tracing
@@ -30,6 +31,8 @@ async def lifespan(app: FastAPI):
     documents.mark_interrupted(SessionLocal)  # uploads that were running when the last process stopped
     trace.tidy(SessionLocal, settings.RUN_RETENTION_DAYS)  # likewise for agent runs, and delete the old ones
     warm_up()  # pay the ~15 s model load at startup, not on the first user request
+    if settings.QUERY_GATE:
+        gate.warm_up()
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
         app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False, emit_interrupt_outcome=True)
         yield

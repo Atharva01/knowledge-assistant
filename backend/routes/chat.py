@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
+from agent.gate import CANCELLED
 from backend import quota, trace
 from backend.auth import current_user
 from backend.db import get_session_factory
@@ -55,7 +56,7 @@ async def cancel_pause(agent, state, thread_id: str) -> None:
     # A call that finished in the same step as the question has its result only as a pending write, which aupdate_state would drop:
     # write that result again (same message id, so no duplicate). Only the calls without a result get the "not answered" text.
     results = {m.tool_call_id: m for m in msgs[start + 1:] if isinstance(m, ToolMessage)}
-    done = [results.get(c["id"]) or ToolMessage(content="The person did not answer and asked something else.", tool_call_id=c["id"], name=c["name"])
+    done = [results.get(c["id"]) or ToolMessage(content=CANCELLED, tool_call_id=c["id"], name=c["name"])
             for c in (msgs[start].tool_calls if start >= 0 else [])]
     await agent.graph.aupdate_state(config_of(thread_id), {"messages": done}, as_node="tools")
 

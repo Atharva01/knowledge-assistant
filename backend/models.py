@@ -100,7 +100,7 @@ class RunStep(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)  # SQLite foreign keys are not enforced here: deleting a run deletes its steps first
     seq: Mapped[int]  # order the steps started in
-    kind: Mapped[str]  # "prefetch" | "llm" | "tool" | "summarize"
+    kind: Mapped[str]  # "gate" | "prefetch" | "llm" | "tool" | "summarize"
     name: Mapped[str]  # tool name, or model name
     status: Mapped[str]  # "ok" | "error" | "cancelled" (still open when the run ended, e.g. Stop)
     error: Mapped[str | None]  # exception class name only
