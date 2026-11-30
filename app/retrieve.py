@@ -52,4 +52,5 @@ def retrieve_scored(
     )
     result = _refiner().refine(query=query, candidate_set=candidates, top_k=k)
     best = result.candidates[0].signals.get("neural") if result.candidates else None
-    return [by_id[rc.candidate.id] for rc in result.candidates], best.score if best else float("inf")
+    score = best.score if best else None
+    return [by_id[rc.candidate.id] for rc in result.candidates], float("inf") if score is None else score
