@@ -1,6 +1,6 @@
 # Query gate: route vague and general requests before the LLM
 
-Date: 2026-11-30. Status: draft, waiting for approval. Code references are to `origin/main` at `0e6aa36`.
+Date: 2026-11-30. Status: approved and built (off by default); the checks for turning it on have not been run. Code references are to `origin/main` at `0e6aa36`.
 
 ## Why
 
@@ -100,9 +100,9 @@ The search runs at most once per message. Rules 10 and 11 reuse its passages.
 | `unclear` | Does not say what is wanted: too vague, a fragment, or random text |
 
 - State: `message`, plus `recent_conversation` holding the last user message and the last answer, each cut to 300 characters. The model loaded with a 1,024-token window and rejected a longer request, so history stays this short.
-- Timeout 10 s (the first call after loading took about 8 s). `warm_up()` calls the model at startup when the gate is on, and the request sets `keep_alive`.
+- Timeout 10 s per label. `warm_up()` loads the model at startup when the gate is on and waits up to 120 s: with Ollama 0.40.17, a request that times out during the load also cancels the load. Requests set `keep_alive: -1`, so the model stays in memory instead of reloading after an idle spell.
 - Any failure (no model, old Ollama, 400, timeout, unexpected answer) means today's flow, and the error class is recorded.
-- Probabilities are recorded but not used to decide.
+- Probabilities are neither used nor recorded.
 
 ### Search score
 
@@ -112,7 +112,7 @@ The score is the reranker's score for the best passage (`signals["neural"].score
 
 Decided by code from three things: the message, the last answer, and the person's file list.
 
-A message **names** a paper if it contains, ignoring case and treating `-` and `_` as spaces: the file name without `.pdf`, the full title (the document's first heading), or the part of the title before `:` or ` - ` when that part has 4 or more characters. The last answer **cites** a paper if it contains its file name. Gate replies never count: a file list would otherwise "cite" every paper.
+A message **names** a paper if it contains, ignoring case and treating `-` and `_` as spaces: the file name without `.pdf`, the full title (the document's first heading), or the part of the title before `:` or ` - `. Names must match as whole words. Apart from the full file name, a name counts only if it has 4 or more characters and is not a generic word (`paper`, `report`, `document` and the like), so "this paper" does not name `paper.pdf`. The last answer **cites** a paper if it contains its file name. Gate replies never count: a file list would otherwise "cite" every paper.
 
 **Summarize** needs exactly one:
 1. the one paper named in the message; if several are named, ask which one
@@ -131,9 +131,9 @@ A message that names a `.pdf` file which is not in the library gets "I don't hav
 
 ### Asking which paper
 
-The question is a normal assistant reply with a numbered file list, not an `ask_user`-style pause: `cancel_pause` in `backend/routes/chat.py` assumes the pause came from a tool call. The conversation state keeps the waiting task and the numbered list.
+The question is a normal assistant reply with a numbered file list, not an `ask_user`-style pause: `cancel_pause` in `backend/routes/chat.py` assumes the pause came from a tool call. The waiting task, the numbered list and any paper already named are stored on that reply message, so there is no separate state.
 
-The next message answers it if it contains numbers from the list (`2`, `1 and 3`) or names papers, and the count fits the task. Then the task runs without calling Laya. Any other message drops the waiting task and goes through the checks from the top.
+The next message answers it if it is only numbers from the list (`2`, `1 and 3`), or names papers with nothing else but filler words ("the CXR-CML one please"), and the count, with any paper already named, fits the task. A real question that mentions a paper is not an answer. Then the task runs without calling Laya. Any other message drops the waiting task and goes through the checks from the top.
 
 ### Reading for a task
 
@@ -151,13 +151,13 @@ The text goes where the prefetch passages go today (system prompt only), so it d
 
 ### Fixed replies
 
-Gate replies are added to the conversation as assistant messages, then the run ends (`jump_to: "end"`). They are streamed with the `manually_emit_message` event that `ag_ui_langgraph` supports, so `/chat` sends and saves them like any answer. **Not proven yet:** the first build step is a test that one such reply reaches the stream once, is saved once, and leaves a history that the next turn accepts. If it fails, stop and revisit.
+Gate replies are added to the conversation as assistant messages, then the run ends (`jump_to: "end"`). They are streamed with the `manually_emit_message` event that `ag_ui_langgraph` supports, so `/chat` sends and saves them like any answer. `tests/test_gate_chat.py` checks that such a reply reaches the stream once, is saved once, and leaves a history that the next turn accepts.
 
 A run answered by the gate still counts against the daily chat quota.
 
 ### Record and settings
 
-- Each gate decision is sent to the run trace as a step of kind `gate`: label, action, rule number, score, duration. No message text. `kind` is a free string, so no migration.
+- Each gate decision is sent to the run trace as a step of kind `gate`: label, action, rule number (0 when the gate itself failed), score, duration and error class. No message text. `kind` is a free string, so no migration.
 - `QUERY_GATE`: off unless `true`, parsed like `AGENT_SUBAGENTS`.
 - `GATE_MODEL`: default `laya:421m-typed-decisions-bf16`.
 - `GATE_MIN_RERANK`: default `-6.0`.
@@ -172,6 +172,8 @@ A run answered by the gate still counts against the daily chat quota.
 | `app/retrieve.py` | A way to get the best reranker score with the passages |
 | `app/settings.py`, `README.md` | Three settings |
 | `backend/trace.py` | Record the `gate` step |
+| `backend/routes/chat.py`, `backend/main.py` | Share the cancelled-question text; warm up the model at startup |
+| `eval/gate_check.py` | Prints the pass measures below for a file of labelled messages |
 | `terraform/user_data.sh.tftpl`, `deploy/README.md` | Newer Ollama, pull the gate model |
 
 ### Deployment (a separate pull request, after the checks below pass)

@@ -77,7 +77,8 @@ QUERY_GATE = (os.environ.get("QUERY_GATE") or "false").strip().lower() in {"1", 
 GATE_MODEL = (os.environ.get("GATE_MODEL") or "laya:421m-typed-decisions-bf16").strip()  # an Ollama decision model (Ollama 0.40+)
 # an "unclear" message is sent back only if the best reranker score is below this; tied to RERANK_MODEL, measure again if that changes
 GATE_MIN_RERANK = float(os.environ.get("GATE_MIN_RERANK") or -6.0)
-GATE_TIMEOUT = 10.0  # seconds for one label; the first call after the model loads takes several
+GATE_TIMEOUT = 10.0  # seconds for one label
+GATE_LOAD_TIMEOUT = 120.0  # seconds the startup warm-up waits for the model to load
 GATE_MAX_CHARS = 600  # a longer message is not vague: it skips the model
 CHECKPOINT_DB = str(DATA / "agent_state.db")  # SQLite file with the conversation messages (owned by LangGraph, not by Alembic)
 

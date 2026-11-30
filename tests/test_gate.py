@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agent import gate
 from app import ingest
+from eval import gate_check
 
 LIBRARY = {
     "Patch-CLIP.pdf": "Patch-CLIP - Contrastive Health Record-Image Joint Training",
@@ -312,8 +313,31 @@ def test_laya_gets_one_choice_question_with_the_labels_in_a_fixed_order(monkeypa
     assert list(sent["json"]["questions"]["kind"]["criteria"]) == ["specific", "summarize", "compare", "unclear"]
 
 
+def test_the_warm_up_waits_for_the_model_to_load_and_keeps_it_loaded(monkeypatch):
+    # seen with Ollama 0.40.17: a request that times out during the load cancels the load
+    sent = fake_post(monkeypatch, {"answers": {"kind": {"choice": "unclear"}}})
+    gate.warm_up()
+    assert sent["timeout"] >= 60 and sent["json"]["keep_alive"] == -1
+
+
 @pytest.mark.parametrize("body", [{"answers": {"kind": {"choice": "banana"}}}, {"error": "no"}])
 def test_an_unexpected_laya_answer_raises(monkeypatch, body):
     fake_post(monkeypatch, body)
     with pytest.raises((ValueError, KeyError)):
         gate.laya_label("x", [])
+
+
+# ---- the accuracy check (eval/gate_check.py) ----
+
+def test_the_accuracy_check_counts_blocked_misrouted_and_correct():
+    def row(expect, action="pass", rule=11, label=None, task=""):
+        return expect, gate.Decision(action, rule, label=label, task=task)
+
+    out = gate_check.measures([
+        row("specific"), row("specific", "reply", 10, "unclear"), row("specific", "reply", 9, "summarize"),
+        row("summarize", "task", 9, "summarize", "summarize"), row("compare", "reply", 9, "compare"),
+        row("compare", "pass", 11, "specific"), row("unclear", "reply", 10, "unclear"),
+    ], [0.2, 0.4, 0.3])
+    assert out["real questions blocked"] == (1, 3) and out["real questions turned into a task"] == (1, 3)
+    assert out["summarize and compare routed correctly"] == (2, 3) and out["unclear messages asked for context"] == (1, 1)
+    assert out["median label seconds"] == 0.3

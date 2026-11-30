@@ -299,13 +299,13 @@ def _ollama_url() -> str:
     return f"{url.scheme}://{netloc}"
 
 
-def laya_label(message: str, recent: list[str]) -> str:
+def laya_label(message: str, recent: list[str], timeout: float | None = None) -> str:
     """Ask the decision model for one label. Ollama's /v1/systemone follows TypeSafe's Jev API; the ollama library has no call for it."""
-    r = httpx.post(f"{_ollama_url()}/v1/systemone", timeout=settings.GATE_TIMEOUT, json={
+    r = httpx.post(f"{_ollama_url()}/v1/systemone", timeout=timeout or settings.GATE_TIMEOUT, json={
         "model": settings.GATE_MODEL,
         "state": {"recent_conversation": recent, "message": message},
         "questions": {"kind": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": LABELS}},
-        "keep_alive": "30m",
+        "keep_alive": -1,  # stay loaded: a reload can outlast the timeout, and then that message would skip the gate
     })
     r.raise_for_status()
     label = r.json()["answers"]["kind"]["choice"]
@@ -317,6 +317,6 @@ def laya_label(message: str, recent: list[str]) -> str:
 def warm_up() -> None:
     """Load the model at startup, so the first question does not wait for it. A failure is logged, not fatal."""
     try:
-        laya_label("warm-up", [])
+        laya_label("warm-up", [], timeout=settings.GATE_LOAD_TIMEOUT)  # Ollama drops a load whose request gives up
     except Exception as exc:  # noqa: BLE001
         log.warning("query gate model is not available (%s): messages go through unlabelled", type(exc).__name__)

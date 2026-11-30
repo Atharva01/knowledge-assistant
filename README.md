@@ -92,6 +92,26 @@ Security events go on the `security` logger, one line each with an `event` field
 
 `search_documents`, `read_neighbors`, `get_outline`, `list_documents`, `read_section`, `grep_document`.
 
+## Query gate (optional)
+
+A message such as "summarize this paper" or "what is this?" gives the search nothing to match. With `QUERY_GATE=true` every new `/chat` message is checked before any LLM call ([design](docs/designs/query-gate-design.md); off by default):
+
+- Greetings, "help" and "list my papers" get a fixed reply, as does a library with no papers. No LLM call.
+- A small local model labels other messages as a specific question, a summary, a comparison or unclear. It only labels; the rules in [`agent/gate.py`](agent/gate.py) choose what happens.
+- Summaries (one paper) and comparisons (two or three) read each paper's opening, introduction and conclusion, or its first 12,000 characters when those headings are missing. The model gets no tools. If it is not clear which paper is meant, the gate asks, again without an LLM call.
+- An unclear message whose search also scores badly is asked for more context, never twice in a row.
+- If the gate or its model fails, the message is answered as with the gate off.
+
+It needs Ollama 0.40 or newer and the model: `ollama pull laya:421m-typed-decisions-bf16`. While the gate is on, the model stays in Ollama's memory (about 800 MB was seen locally). The deployment files still install an older Ollama, so leave it off on the server. Its accuracy has not passed the design's checks yet; measure it on your own labelled messages with `python -m eval.gate_check <cases.jsonl> --owner <username>`.
+
+| Setting | Default | |
+|---|---|---|
+| `QUERY_GATE` | `false` | `true` turns the gate on |
+| `GATE_MODEL` | `laya:421m-typed-decisions-bf16` | the Ollama decision model that labels messages |
+| `GATE_MIN_RERANK` | `-6.0` | an unclear message is sent back only if its best reranker score is below this; measure it again if the reranker changes |
+
+Each decision is a `gate` step in the run trace (label, action, rule, score and error class, never the message text). A reply from the gate counts against the daily chat quota.
+
 ## Rust chunker (optional)
 
 [`rust/chunker`](rust/chunker) is a PyO3 crate that does the markdown chunking (split by heading, split by size, merge tiny chunks) instead of the LangChain splitters. It is a port, not a redesign: `tests/test_chunker_rust.py` checks that it returns the same text and headings, in the same order, as the Python path on seeded random markdown and on every converted document in `docs/processed`.
