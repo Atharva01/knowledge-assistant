@@ -21,4 +21,3 @@ terraform
 deploy
 *.md
 codec_demo.py
-test_docling_ollama.py
