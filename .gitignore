@@ -20,6 +20,13 @@ docs/processed/
 app.db*
 docs/raw/receipt.pdf
 
+# Local sources and scratch data: PDFs, spikes and notes are not part of the app
+docs/raw/
+spike/
+resume/
+*.pdf
+*.log
+
 # Local docker compose data, and Terraform state (it holds secrets) and provider downloads
 data/
 terraform/.terraform/

@@ -1,6 +1,8 @@
 # rag-one-shot
 
-Local RAG over research PDFs: Docling -> markdown -> chunks -> Ollama embeddings -> Chroma -> rerank -> DeepSeek.
+Local RAG over research PDFs: Docling -> markdown -> chunks -> embeddings -> Chroma -> rerank -> DeepSeek.
+Embeddings run locally (`nomic-embed-text:v1.5` through Ollama) or on Sarvam's hosted `embeddinggemma-2`; both return 768 dimensions.
+Answers come from DeepSeek or Sarvam's `sarvam-105b`. The switches are `EMBED_PROVIDER` and `LLM_PROVIDER` in `.env`.
 An agent (LangChain + LangGraph) with read-only document tools sits on top and is served over AG-UI.
 
 ## Run
@@ -14,6 +16,10 @@ python -m app.ingest docs/raw/paper.pdf   # command-line ingest into the legacy 
 python -m backend.create_user alice       # create an account from the command line 
 uvicorn backend.main:app                  # one worker only (models in memory, Chroma has one writer, a starting process fails the unfinished upload jobs it finds)
 ```
+
+Embeddings come from Ollama by default. `EMBED_PROVIDER=sarvam` in `.env` (with `SARVAM_API_KEY`) switches to Sarvam's hosted `embeddinggemma-2` through its OpenAI-compatible API, billed per input token. Both models return 768 dimensions, but they are different vector spaces: after switching, the documents must be re-ingested (delete the collection and upload them again), or searches compare vectors that mean different things.
+
+Answers come from DeepSeek by default. `LLM_PROVIDER=sarvam` (also `SARVAM_API_KEY`) switches the one-shot and agent models to `sarvam-105b` (override with `LLM_MODEL`).
 
 Sign-up on the login page is open: pick a username and password (the username is the only identity and is unique, case-insensitive). Every chat spends your LLM credits, so for a public deployment set `REGISTRATION_MODE` in `.env`: `open` (default), `approval` (sign-up makes a pending account that an admin must enable; at most `MAX_PENDING` of them, default 50, then sign-up answers 503) or `off` (accounts only from the command line). `SIGNUP_CLOSED=true` still works as an alias for `off`. **Upgrading an existing install:** migration 0006 makes every existing account a plain user, so `/admin` stays closed (and `approval` sign-ups stay pending) until you run `python -m backend.manage_user <name> --admin` for one of them, as the first step after upgrading. For a new operator account use `python -m backend.create_user <name> --admin`; admins list and change accounts with `GET /admin/users` and `PATCH /admin/users/{id}`, or on the command line with `python -m backend.manage_user <name> --approve|--disable|--enable|--admin|--user`. The last active admin cannot be demoted or disabled, and admins are not limited by the daily quotas. Logins use a 15-minute access token (`ACCESS_TOKEN_MINUTES`) kept in the page's memory plus a 14-day refresh token (`REFRESH_TOKEN_DAYS`) in an HttpOnly, SameSite=Strict cookie that is rotated on every use (`Secure` over HTTPS, or force it with `COOKIE_SECURE=true`). Five wrong passwords for one username from one address (so strangers cannot lock the owner out), or 20 from one address, lock further logins for 15 minutes; sign-up is limited to 10 tries per 5 minutes per address. The counters live in the database, so a restart does not reset them. Usernames are lowercase, 3-32 characters of letters, digits, `_ . -`; passwords 8-256 characters.
 
@@ -41,7 +47,7 @@ Open `/`; without a login you land on `/login`. Everything except `/`, `/login`,
 | `GET /runs/{id}` | one run with its ordered steps and checked citations; `GET /runs/stats?hours=24` gives run, error and token totals, p50 and p95 duration, and the counts of runs with unsupported citations and of web fetches whose URL the person did not write |
 | `GET/POST/DELETE /documents` | the logged-in user's own library: list, upload (ingest), delete; each upload also records `ingested` or `failed` in `app.db` |
 | `GET /health` | liveness: the process is up (always `ok`) |
-| `GET /ready` | readiness: checks the SQL database, the vector database (`vectors`: Chroma, or Qdrant when `VECTOR_BACKEND=qdrant`), Ollama (with the embedding model pulled) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
+| `GET /ready` | readiness: checks the SQL database, the vector database (`vectors`: Chroma, or Qdrant when `VECTOR_BACKEND=qdrant`), the embedding model (`embeddings`: the Ollama model is pulled, or one short call to the hosted provider) and the agent; 200 when all are `ok`, 503 naming the failed ones (`ok`/`fail` only, the reason is in the log). No login, for a platform probe |
 
 ## Databases
 
