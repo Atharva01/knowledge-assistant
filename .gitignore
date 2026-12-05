@@ -34,3 +34,6 @@ target/
 
 # flagged answers (python -m eval.from_feedback): they quote the owner's own papers
 eval/feedback.jsonl
+
+# Latex document
+*.tex
