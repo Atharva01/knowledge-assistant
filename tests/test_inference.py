@@ -1,8 +1,11 @@
 from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_deepseek import ChatDeepSeek
+from langchain_sarvam import ChatSarvam
 
 from app import inference as a
+from app import settings
 
 
 def chunk(text, i):
@@ -34,3 +37,35 @@ def test_no_chunks_means_no_llm_call(monkeypatch):
     monkeypatch.setattr(a, "retrieve", lambda q, owner=None: [])
     monkeypatch.setattr(a, "get_llm", boom)
     assert a.answer("anything") == a.Answer(a.NOT_FOUND, [])
+
+
+def test_get_llm_follows_the_provider(monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "sarvam")
+    monkeypatch.setattr(settings, "LLM_MODEL", "sarvam-105b")
+    a.get_llm.cache_clear()
+    try:
+        llm = a.get_llm()
+        assert isinstance(llm, ChatSarvam) and llm.model_name == "sarvam-105b"
+    finally:
+        a.get_llm.cache_clear()
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "deepseek")
+    monkeypatch.setattr(settings, "LLM_MODEL", "deepseek-v4-flash")
+    a.get_llm.cache_clear()
+    try:
+        assert isinstance(a.get_llm(), ChatDeepSeek)
+    finally:
+        a.get_llm.cache_clear()
+
+
+def test_a_sarvam_key_is_required_only_when_chosen(monkeypatch):
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "sarvam")
+    a.get_llm.cache_clear()
+    try:
+        import pytest
+
+        with pytest.raises(RuntimeError, match="SARVAM_API_KEY"):
+            a.get_llm()
+    finally:
+        a.get_llm.cache_clear()

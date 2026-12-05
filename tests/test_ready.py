@@ -28,7 +28,7 @@ def all_up(store, monkeypatch):
 def test_ready_when_everything_is_up(all_up):
     r = client.get("/ready")
     assert r.status_code == 200
-    assert r.json() == {"status": "ready", "checks": {"database": "ok", "vectors": "ok", "ollama": "ok", "agent": "ok"}}
+    assert r.json() == {"status": "ready", "checks": {"database": "ok", "vectors": "ok", "embeddings": "ok", "agent": "ok"}}
 
 
 def test_a_down_dependency_gives_503_naming_only_which_one(all_up, monkeypatch, caplog):
@@ -38,7 +38,7 @@ def test_a_down_dependency_gives_503_naming_only_which_one(all_up, monkeypatch, 
     monkeypatch.setattr(ready, "check_vectors", boom)
     r = client.get("/ready")
     assert r.status_code == 503 and r.json()["status"] == "not_ready"
-    assert r.json()["checks"] == {"database": "ok", "vectors": "fail", "ollama": "ok", "agent": "ok"}
+    assert r.json()["checks"] == {"database": "ok", "vectors": "fail", "embeddings": "ok", "agent": "ok"}
     assert "secret-host" not in r.text
     (line,) = [x for x in caplog.records if x.getMessage() == "readiness check failed"]
     assert (line.check, line.error_type) == ("vectors", "ConnectionError") and "secret-host" not in line.getMessage()
@@ -47,20 +47,20 @@ def test_a_down_dependency_gives_503_naming_only_which_one(all_up, monkeypatch, 
 def test_unreachable_ollama_fails(all_up, monkeypatch):
     monkeypatch.setattr(ready, "Client", RealClient)  # the real client, against a port nobody listens on
     monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:1")
-    assert client.get("/ready").json()["checks"]["ollama"] == "fail"
+    assert client.get("/ready").json()["checks"]["embeddings"] == "fail"
 
 
 def test_an_unpulled_embedding_model_fails(store, monkeypatch):
     monkeypatch.setattr(ready, "Client", fake_ollama("llama3:8b"))
     app.state.chat_agent = object()
     try:
-        assert client.get("/ready").json()["checks"]["ollama"] == "fail"
+        assert client.get("/ready").json()["checks"]["embeddings"] == "fail"
     finally:
         del app.state.chat_agent
 
 
 def test_no_agent_means_not_ready(store, monkeypatch):
-    monkeypatch.setattr(ready, "check_ollama", lambda: None)
+    monkeypatch.setattr(ready, "check_embeddings", lambda: None)
     assert not hasattr(app.state, "chat_agent")
     r = client.get("/ready")
     assert (r.status_code, r.json()["checks"]["agent"]) == (503, "fail")
@@ -69,7 +69,7 @@ def test_no_agent_means_not_ready(store, monkeypatch):
 def test_ready_needs_no_login_and_health_stays_static(store, monkeypatch):
     from backend.auth import current_user
 
-    monkeypatch.setattr(ready, "check_ollama", lambda: None)
+    monkeypatch.setattr(ready, "check_embeddings", lambda: None)
     del app.dependency_overrides[current_user]  # a probe has no token
     assert client.get("/ready").status_code in (200, 503)  # answers, never 401
     assert client.get("/health").json() == {"status": "ok"}
