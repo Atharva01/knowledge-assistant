@@ -5,8 +5,11 @@ from functools import lru_cache
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
+from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langchain_deepseek import ChatDeepSeek
+from langchain_sarvam import ChatSarvam
+from pydantic import SecretStr
 
 from app import settings
 from app.retrieve import retrieve
@@ -28,7 +31,14 @@ class Answer:
 
 
 @lru_cache(maxsize=1)
-def get_llm() -> ChatDeepSeek:
+def get_llm() -> BaseChatModel:
+    if settings.LLM_PROVIDER == "sarvam":
+        return ChatSarvam(
+            model=settings.LLM_MODEL,
+            temperature=settings.LLM_TEMPERATURE,
+            max_tokens=settings.LLM_MAX_TOKENS,
+            api_key=SecretStr(settings.sarvam_api_key()),
+        )
     return ChatDeepSeek(
         model=settings.LLM_MODEL, temperature=settings.LLM_TEMPERATURE, max_tokens=settings.LLM_MAX_TOKENS
     )
