@@ -29,8 +29,11 @@ services:
     environment:
       OLLAMA_HOST: http://host.docker.internal:11434  # fixed on purpose: a shell/.env OLLAMA_HOST meant for the host would break the container
       EMBED_PROVIDER: ${EMBED_PROVIDER:-ollama}  # "sarvam": hosted EmbeddingGemma 2 instead of local Ollama
+      EMBED_MODEL: ${EMBED_MODEL:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}  # "sarvam": sarvam-105b instead of DeepSeek
+      LLM_MODEL: ${LLM_MODEL:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_BASE_URL: ${SARVAM_BASE_URL:-}
       # chroma (the default) until the data is copied with `python -m backend.migrate_to_qdrant`; then set VECTOR_BACKEND=qdrant in .env
       VECTOR_BACKEND: ${VECTOR_BACKEND:-chroma}
       QDRANT_URL: http://qdrant:6333
