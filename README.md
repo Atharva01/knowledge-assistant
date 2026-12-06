@@ -23,6 +23,8 @@ PDF extraction runs on Python Docling by default. `PDF_ENGINE=docling-rs` in `.e
 
 Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
+Separately, one client address may make a limited number of requests per minute, before any route runs (`backend/ratelimit.py`): `RATE_LIMIT_AUTH_PER_MINUTE` (20, log in, sign up, refresh, log out), `RATE_LIMIT_CHAT_PER_MINUTE` (20, `/chat` and `/ask`), `RATE_LIMIT_UPLOAD_PER_MINUTE` (10, `POST /documents`) and `RATE_LIMIT_DEFAULT_PER_MINUTE` (300, everything else; must stay generous because the page polls `/documents/jobs` while an upload runs). Each is a token bucket that refills continuously, so a burst may spend a minute's allowance at once. Refused requests answer 429 with `Retry-After` and a `rate_limit.exceeded` line on the `security` logger (at most one a minute per address and bucket). Set a bucket to `0` for no limit, or `RATE_LIMIT_ENABLED=false` to switch it off. `/health` and `/ready` are never limited. The counters live in memory: one process, and a restart resets them.
+
 Open `/`; without a login you land on `/login`. Everything except `/`, `/login`, `/auth/login`, `/health` and `/ready` needs `Authorization: Bearer <token>`. Conversations are private per user; the document library is shared.
 
 ## API

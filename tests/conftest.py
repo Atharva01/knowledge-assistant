@@ -40,6 +40,18 @@ class ScriptedModel(BaseChatModel):
 
 
 @pytest.fixture(autouse=True)
+def _no_rate_limit(monkeypatch):
+    """The suite makes hundreds of requests from one fake address, so the limiter would trip mid-run.
+    tests/test_ratelimit.py switches it back on and resets the counters."""
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    from backend.ratelimit import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
+@pytest.fixture(autouse=True)
 def _tmp_db(tmp_path):
     """Every test gets its own empty SQL database; the real app.db is never touched. Yields a session factory."""
     from sqlalchemy import create_engine

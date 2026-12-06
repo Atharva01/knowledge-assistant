@@ -18,6 +18,7 @@ from backend.auth import secret
 from backend.db import SessionLocal
 from backend.logs import RequestContext
 from backend.logs import configure as configure_logs
+from backend.ratelimit import RateLimit
 from backend.routes import admin, ask, auth, chat, documents, feedback, metrics, ready, runs, threads
 
 
@@ -76,7 +77,8 @@ class CapUploadSize:
 
 
 app.add_middleware(CapUploadSize)
-app.add_middleware(RequestContext)  # added last = outermost: it sees (and logs) every request, including the ones CapUploadSize refuses
+app.add_middleware(RateLimit)  # before CapUploadSize's body read: a refused request costs no byte of the upload
+app.add_middleware(RequestContext)  # added last = outermost: it sees (and logs) every request, including the ones RateLimit and CapUploadSize refuse
 
 
 app.include_router(auth.router)

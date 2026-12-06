@@ -79,6 +79,16 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB") or 50) * 1024 * 1024  # l
 QUOTA_CHATS_PER_DAY = int(os.environ.get("QUOTA_CHATS_PER_DAY") or 200)  # questions one user may ask per UTC day, then 429; 0 = unlimited
 QUOTA_UPLOADS_PER_DAY = int(os.environ.get("QUOTA_UPLOADS_PER_DAY") or 30)  # PDFs one user may upload per UTC day, then 429; 0 = unlimited
 
+# request rate limiting (backend/ratelimit.py): requests per minute per client address, before any route runs; 0 = unlimited.
+# "default" must stay generous: the chat page polls /documents/jobs about once a second while an upload is running.
+RATE_LIMIT_ENABLED = (os.environ.get("RATE_LIMIT_ENABLED") or "true").strip().lower() in {"1", "true", "yes"}
+RATE_LIMIT_PER_MINUTE = {
+    "auth": int(os.environ.get("RATE_LIMIT_AUTH_PER_MINUTE") or 20),
+    "chat": int(os.environ.get("RATE_LIMIT_CHAT_PER_MINUTE") or 20),
+    "upload": int(os.environ.get("RATE_LIMIT_UPLOAD_PER_MINUTE") or 10),
+    "default": int(os.environ.get("RATE_LIMIT_DEFAULT_PER_MINUTE") or 300),
+}
+
 # e.g. http://localhost:6006: send agent spans to a Phoenix trace UI (app/tracing.py); empty = off
 PHOENIX_COLLECTOR_ENDPOINT = os.environ.get("PHOENIX_COLLECTOR_ENDPOINT") or ""
 PHOENIX_PROJECT = os.environ.get("PHOENIX_PROJECT") or "rag-one-shot"  # the project the spans are filed under in Phoenix
