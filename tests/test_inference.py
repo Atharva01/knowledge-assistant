@@ -40,7 +40,9 @@ def test_no_chunks_means_no_llm_call(monkeypatch):
 
 
 def test_get_llm_follows_the_provider(monkeypatch):
+    # The chat models read their keys from the environment at construction, so both names are set here: CI has no .env.
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     monkeypatch.setattr(settings, "LLM_PROVIDER", "sarvam")
     monkeypatch.setattr(settings, "LLM_MODEL", "sarvam-105b")
     a.get_llm.cache_clear()
