@@ -1,12 +1,30 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")  # settings below may come from .env; does not override a variable already set in the shell
 DATA = Path(os.environ.get("DATA_DIR") or ROOT)  # everything that must survive a restart lives here; a container mounts a volume and sets DATA_DIR=/data
 
-# embeddings
-EMBED_MODEL = "nomic-embed-text:v1.5"
-EMBED_NUM_CTX = 2048  # Ollama context for embedding; a CHUNK_SIZE chunk (~400 tokens) + prefix stays well under it
+# embeddings: "ollama" (local nomic-embed-text) or "sarvam" (hosted EmbeddingGemma 2 over an OpenAI-compatible API)
+EMBED_PROVIDER = (os.environ.get("EMBED_PROVIDER") or "ollama").strip().lower()
+if EMBED_PROVIDER not in {"ollama", "sarvam"}:  # a typo must stop the server, not quietly pick a provider
+    raise ValueError(f"EMBED_PROVIDER must be 'ollama' or 'sarvam', not {EMBED_PROVIDER!r}")
+EMBED_MODEL = (os.environ.get("EMBED_MODEL") or ("embeddinggemma-2" if EMBED_PROVIDER == "sarvam" else "nomic-embed-text:v1.5")).strip()
+EMBED_NUM_CTX = 2048  # Ollama only: a CHUNK_SIZE chunk (~400 tokens) + prefix stays well under it
+EMBED_DIM = int(os.environ.get("EMBED_DIM") or 768)  # both models return 768; the vector column is this wide
+if EMBED_PROVIDER == "sarvam" and EMBED_DIM != 768:  # embeddinggemma-2 has no `dimensions` parameter: any other width is impossible
+    raise ValueError("embeddinggemma-2 always returns 768 dimensions; EMBED_DIM must be 768")
+SARVAM_BASE_URL = (os.environ.get("SARVAM_BASE_URL") or "https://api.sarvam.ai/v2").strip()  # the SDK appends /embeddings
+
+
+def sarvam_api_key() -> str:
+    """Asked for when a Sarvam provider is built, not at import, so Ollama/DeepSeek installs never need the key."""
+    key = os.environ.get("SARVAM_API_KEY", "")
+    if not key:
+        raise RuntimeError("SARVAM_API_KEY must be set in .env (or the environment) when a Sarvam provider is selected")
+    return key
 
 # chunking / ingest (values measured in RETRIEVAL_EXPERIMENTS.md, Experiment 3)
 CHUNK_SIZE = 1500  # characters
@@ -59,8 +77,11 @@ TOOL_LINE_CHARS = 300  # longest matching line shown by grep_document
 WEB_TIMEOUT = 10.0  # seconds per web_fetch request
 WEB_MAX_BYTES = 1_000_000  # most bytes read from one web page
 
-# generation
-LLM_MODEL = "deepseek-v4-flash"  # reads DEEPSEEK_API_KEY from the environment
+# generation: "deepseek" (DEEPSEEK_API_KEY) or "sarvam" (SARVAM_API_KEY, the sarvamai SDK over /v1)
+LLM_PROVIDER = (os.environ.get("LLM_PROVIDER") or "deepseek").strip().lower()
+if LLM_PROVIDER not in {"deepseek", "sarvam"}:  # a typo must stop the server, not quietly pick a model
+    raise ValueError(f"LLM_PROVIDER must be 'deepseek' or 'sarvam', not {LLM_PROVIDER!r}")
+LLM_MODEL = (os.environ.get("LLM_MODEL") or ("sarvam-105b" if LLM_PROVIDER == "sarvam" else "deepseek-v4-flash")).strip()
 LLM_TEMPERATURE = 0
 LLM_MAX_TOKENS = 2048  # the model spends part of this on hidden reasoning tokens
 

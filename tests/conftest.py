@@ -11,6 +11,7 @@ from ragrefine import Refiner
 from ragrefine.rerank import SentenceTransformersReranker
 
 from app import retrieve, settings, vectorstore
+from app.embeddings import get_embeddings
 
 
 class ScriptedModel(BaseChatModel):
@@ -56,6 +57,15 @@ def _tmp_db(tmp_path):
     yield factory
     app.dependency_overrides.clear()
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _local_embeddings(monkeypatch):
+    """Never call a hosted embedding API from tests, whatever .env says; the store fixtures inject fake embeddings anyway."""
+    monkeypatch.setattr(settings, "EMBED_PROVIDER", "ollama")
+    get_embeddings.cache_clear()
+    yield
+    get_embeddings.cache_clear()
 
 
 def settle(client, timeout=10):

@@ -1,7 +1,7 @@
 """GET /ready: can this process do its job right now? Unlike /health (the process is alive, always "ok"), it checks what a question
-needs: the SQL database, the vector database (Chroma or Qdrant), Ollama with the embedding model pulled, and the agent built at start-up. 200 when all
-pass, 503 when one fails; each check says only "ok" or "fail" (the reason goes to the log as an exception class), so a probe
-learns which dependency is down and nothing more. No login, so a platform health probe can call it."""
+needs: the SQL database, the vector database (Chroma or Qdrant), the embedding model (Ollama, or the hosted provider), and the agent
+built at start-up. 200 when all pass, 503 when one fails; each check says only "ok" or "fail" (the reason goes to the log as an exception
+class), so a probe learns which dependency is down and nothing more. No login, so a platform health probe can call it."""
 import logging
 
 from fastapi import APIRouter, Depends, Request
@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from app import settings
+from app.embeddings import get_embeddings
 from app.vectorstore import get_vector_store
 from backend.db import get_session_factory
 
@@ -27,7 +28,11 @@ def check_vectors() -> None:
     get_vector_store().ping()
 
 
-def check_ollama() -> None:
+def check_embeddings() -> None:
+    """Ollama: the embedding model must be pulled. A hosted provider: one short request proves the key, the endpoint and access."""
+    if settings.EMBED_PROVIDER != "ollama":
+        get_embeddings().embed_query("ready")
+        return
     models = {m.model for m in Client(timeout=2).list().models}  # Client reads OLLAMA_HOST like the embeddings do
     if settings.EMBED_MODEL not in models and f"{settings.EMBED_MODEL}:latest" not in models:
         raise LookupError("embedding model is not pulled")
@@ -40,7 +45,7 @@ def check_agent(request: Request) -> None:
 
 @router.get("/ready")
 def ready(request: Request, factory: sessionmaker = Depends(get_session_factory)) -> JSONResponse:
-    checks = {"database": lambda: check_database(factory), "vectors": check_vectors, "ollama": check_ollama, "agent": lambda: check_agent(request)}
+    checks = {"database": lambda: check_database(factory), "vectors": check_vectors, "embeddings": check_embeddings, "agent": lambda: check_agent(request)}
     results = {}
     for name, check in checks.items():
         try:
