@@ -13,6 +13,7 @@ runs = Counter("agent_runs_total", "Agent runs by outcome", ["status"], registry
 tokens = Counter("agent_tokens_total", "Model tokens used by agent runs", ["direction"], registry=registry)
 tool_calls = Counter("agent_tool_calls_total", "Tool calls made by agent runs", ["tool", "status"], registry=registry)
 unsupported = Counter("agent_unsupported_citations_total", "Citations that the evidence check could not support", registry=registry)
+rate_limited = Counter("rate_limited_total", "Requests refused by the in-app rate limiter", ["bucket"], registry=registry)
 
 
 def observe_request(method: str, route: str, status: int, seconds: float) -> None:
