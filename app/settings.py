@@ -7,13 +7,14 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")  # settings below may come from .env; does not override a variable already set in the shell
 DATA = Path(os.environ.get("DATA_DIR") or ROOT)  # everything that must survive a restart lives here; a container mounts a volume and sets DATA_DIR=/data
 
-# embeddings: "ollama" (local nomic-embed-text) or "sarvam" (hosted EmbeddingGemma 2 over an OpenAI-compatible API)
+# embeddings: "ollama" (local nomic-embed-text), "sarvam" (hosted EmbeddingGemma 2, OpenAI-compatible) or "voyage" (hosted Voyage AI)
 EMBED_PROVIDER = (os.environ.get("EMBED_PROVIDER") or "ollama").strip().lower()
-if EMBED_PROVIDER not in {"ollama", "sarvam"}:  # a typo must stop the server, not quietly pick a provider
-    raise ValueError(f"EMBED_PROVIDER must be 'ollama' or 'sarvam', not {EMBED_PROVIDER!r}")
-EMBED_MODEL = (os.environ.get("EMBED_MODEL") or ("embeddinggemma-2" if EMBED_PROVIDER == "sarvam" else "nomic-embed-text:v1.5")).strip()
+if EMBED_PROVIDER not in {"ollama", "sarvam", "voyage"}:  # a typo must stop the server, not quietly pick a provider
+    raise ValueError(f"EMBED_PROVIDER must be 'ollama', 'sarvam' or 'voyage', not {EMBED_PROVIDER!r}")
+_DEFAULT_EMBED_MODEL = {"sarvam": "embeddinggemma-2", "voyage": "voyage-4-lite", "ollama": "nomic-embed-text:v1.5"}
+EMBED_MODEL = (os.environ.get("EMBED_MODEL") or _DEFAULT_EMBED_MODEL[EMBED_PROVIDER]).strip()
 EMBED_NUM_CTX = 2048  # Ollama only: a CHUNK_SIZE chunk (~400 tokens) + prefix stays well under it
-EMBED_DIM = int(os.environ.get("EMBED_DIM") or 768)  # both models return 768; the vector column is this wide
+EMBED_DIM = int(os.environ.get("EMBED_DIM") or (1024 if EMBED_PROVIDER == "voyage" else 768))  # the vector column is this wide; Voyage takes 256/512/1024/2048
 if EMBED_PROVIDER == "sarvam" and EMBED_DIM != 768:  # embeddinggemma-2 has no `dimensions` parameter: any other width is impossible
     raise ValueError("embeddinggemma-2 always returns 768 dimensions; EMBED_DIM must be 768")
 SARVAM_BASE_URL = (os.environ.get("SARVAM_BASE_URL") or "https://api.sarvam.ai/v2").strip()  # the SDK appends /embeddings
@@ -48,10 +49,10 @@ RERANK_TIMEOUT_SECONDS = float(os.environ.get("RERANK_TIMEOUT_SECONDS") or 5)  #
 
 
 def voyage_api_key() -> str:
-    """Asked for when the Voyage reranker is built, not at import, so installs that rerank locally never need the key."""
+    """Asked for when a Voyage client is built, not at import, so installs without Voyage never need the key."""
     key = os.environ.get("VOYAGE_API_KEY", "")
     if not key:
-        raise RuntimeError("VOYAGE_API_KEY must be set in .env (or the environment) when RERANK_PROVIDER=voyage")
+        raise RuntimeError("VOYAGE_API_KEY must be set in .env (or the environment) when RERANK_PROVIDER or EMBED_PROVIDER is voyage")
     return key
 
 
