@@ -36,7 +36,25 @@ if CHUNKER not in {"python", "rust"}:  # a typo must stop the server, not quietl
     raise ValueError(f"CHUNKER must be 'python' or 'rust', not {CHUNKER!r}")
 
 # retrieval (measured in RETRIEVAL_EXPERIMENTS.md, Experiments 2 and 4)
-RERANK_MODEL = "cross-encoder/ms-marco-TinyBERT-L2-v2"  # CPU profile; MiniLM-L6-v2 costs ~9x the latency for ~0.04 MRR
+# reranker: "local" (a cross-encoder on this machine, needs torch), "voyage" (hosted, Voyage AI) or "none" (keep the dense order)
+RERANK_PROVIDER = (os.environ.get("RERANK_PROVIDER") or "local").strip().lower()
+if RERANK_PROVIDER not in {"local", "voyage", "none"}:  # a typo must stop the server, not quietly pick a reranker
+    raise ValueError(f"RERANK_PROVIDER must be 'local', 'voyage' or 'none', not {RERANK_PROVIDER!r}")
+RERANK_MODEL = (os.environ.get("RERANK_MODEL") or (
+    # local: CPU profile; MiniLM-L6-v2 costs ~9x the latency for ~0.04 MRR
+    "rerank-2.5-lite" if RERANK_PROVIDER == "voyage" else "cross-encoder/ms-marco-TinyBERT-L2-v2"
+)).strip()
+RERANK_TIMEOUT_SECONDS = float(os.environ.get("RERANK_TIMEOUT_SECONDS") or 5)  # Voyage only: slower than this keeps the dense order for that question
+
+
+def voyage_api_key() -> str:
+    """Asked for when the Voyage reranker is built, not at import, so installs that rerank locally never need the key."""
+    key = os.environ.get("VOYAGE_API_KEY", "")
+    if not key:
+        raise RuntimeError("VOYAGE_API_KEY must be set in .env (or the environment) when RERANK_PROVIDER=voyage")
+    return key
+
+
 CANDIDATES = 30  # dense top-n handed to the reranker
 TOP_K = 5  # chunks returned
 
