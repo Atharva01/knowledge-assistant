@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "ag-ui-langgraph==0.0.47",
     "alembic>=1.20.1",
-    "docling>=2.150.0",
+    "beautifulsoup4>=4.12",  # agent/tools.py web_fetch (was only transitive, via docling)
     "fastapi[standard]>=0.162.4",
     "langchain==1.5.0",
     "langchain-chroma>=1.1.0",
@@ -27,14 +27,15 @@ dependencies = [
     "pypdf>=7.0.1",
     "python-dotenv>=1.2.4",
     "qdrant-client>=1.20",
-    "ragrefine[rerank]>=0.3.0",
+    "ragrefine>=0.3.0",
     "sqlalchemy>=2.1.8",
-    "torch>=2.15.0",  # direct, so [tool.uv.sources] below can choose the CPU build on Linux
-    "torchvision>=0.29.2",
     "ty>=1.0.0",
 ]
 
 [project.optional-dependencies]
+# everything that needs torch: Python Docling (PDF_ENGINE=docling, the default) and the local cross-encoder reranker (RERANK_PROVIDER=local, the default).
+# Not needed with PDF_ENGINE=docling-rs + RERANK_PROVIDER=voyage|none. torch/torchvision are direct so [tool.uv.sources] below can choose the CPU build on Linux
+local = ["docling>=2.150.0", "ragrefine[rerank]>=0.3.0", "torch>=2.15.0", "torchvision>=0.29.2"]
 rust = ["docling-rs==2.84.0"]  # PDF_ENGINE=docling-rs; pinned because the project calls itself experimental (rust/README.md)
 # CHUNKER=rust: the Rust chunker in rust/chunker, built from source by `uv sync --extra rust-chunker` (needs a Rust toolchain)
 rust-chunker = ["rag-chunker"]

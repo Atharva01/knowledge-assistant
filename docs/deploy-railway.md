@@ -6,7 +6,7 @@ One Railway service runs the image built from the `Dockerfile`, with one volume 
 
 ## Test the image locally first
 ```
-docker build --build-arg UV_SYNC_ARGS="--extra rust" -t rag-railway .
+docker build -t rag-railway .   # default extras: rust only, no torch
 docker run --rm -p 8000:8000 -v rag-data:/data --env-file .env \
   -e PDF_ENGINE=docling-rs -e EMBED_PROVIDER=voyage -e RERANK_PROVIDER=voyage rag-railway
 ```
@@ -19,7 +19,6 @@ Check that `/health` answers, that the log later says `docling.rs models downloa
 
 | Variable | Value |
 |---|---|
-| `UV_SYNC_ARGS` | `--extra rust` (build argument) |
 | `PDF_ENGINE` | `docling-rs` |
 | `EMBED_PROVIDER`, `RERANK_PROVIDER` | `voyage` |
 | `VOYAGE_API_KEY`, `DEEPSEEK_API_KEY` | your keys (Railway secrets, never the repo) |

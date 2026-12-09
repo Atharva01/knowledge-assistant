@@ -8,7 +8,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # --frozen: exactly what uv.lock says (CPU-only torch on Linux, see pyproject.toml); no project install, it is not a package
 # UV_SYNC_ARGS: extra uv sync flags, e.g. "--extra tracing" (docker-compose.yml passes the UV_SYNC_ARGS variable through)
-ARG UV_SYNC_ARGS=""
+ARG UV_SYNC_ARGS="--extra rust"  # Railway/Voyage default: no torch. Python Docling or the local reranker need "--extra local"
 RUN uv sync --frozen --no-dev --no-install-project $UV_SYNC_ARGS
 
 
@@ -31,7 +31,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \
     HF_HOME=/data/hf \
-    XDG_CACHE_HOME=/data/cache \n    ANONYMIZED_TELEMETRY=False
+    XDG_CACHE_HOME=/data/cache \
+    ANONYMIZED_TELEMETRY=False
 # HF_HOME: the reranker and Docling models are downloaded on first use; keeping them in /data means once, not per container
 # no USER line: docker-entrypoint.sh drops to uid 1000 after fixing the owner of /data
 EXPOSE 8000
