@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "integration/**"]
+    branches: [main]  # integration/** is covered by its pull request; a push trigger on top ran every job twice
   pull_request:
   workflow_dispatch:
 
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - uses: astral-sh/setup-uv@v10.4.0  # exact tag: this action publishes no floating major tag
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -66,7 +66,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - uses: astral-sh/setup-uv@v10.4.0  # exact tag: this action publishes no floating major tag
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -80,7 +80,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - uses: astral-sh/setup-uv@v10.4.0  # exact tag: this action publishes no floating major tag
       - run: uv lock --check
 
   frontend:
@@ -136,7 +136,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - uses: astral-sh/setup-uv@v10.4.0  # exact tag: this action publishes no floating major tag
       - name: Audit the locked runtime dependencies
         run: |
           # chromadb 1.5.9: five findings, four advisory ids (CVE-2026-45829, -45833 and two more), none with a fixed release. All are about the Chroma
@@ -161,7 +161,7 @@ jobs:
           QDRANT__SERVICE__API_KEY: ci-only-key-ci-only-key-ci-only-key
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3  # exact tag: this action publishes no floating major tag
+      - uses: astral-sh/setup-uv@v10.4.0  # exact tag: this action publishes no floating major tag
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
