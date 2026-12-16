@@ -71,8 +71,8 @@ def settings_with(engine: str | None) -> subprocess.CompletedProcess:
                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
 
 
-@pytest.mark.parametrize("value, expected", [(None, "docling"), ("", "docling"), (" Docling-RS ", "docling-rs")])
-def test_engine_setting_defaults_to_docling_and_is_normalised(value, expected):
+@pytest.mark.parametrize("value, expected", [(None, "docling-rs"), ("", "docling-rs"), (" Docling ", "docling")])
+def test_engine_setting_defaults_to_docling_rs_and_is_normalised(value, expected):
     result = settings_with(value)
     assert result.returncode == 0 and result.stdout.strip() == expected
 

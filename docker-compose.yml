@@ -18,7 +18,7 @@ services:
     build:
       context: .
       args:
-        UV_SYNC_ARGS: ${UV_SYNC_ARGS:---extra rust --extra local}  # compose keeps the local defaults (Python Docling, local reranker), which need torch
+        UV_SYNC_ARGS: ${UV_SYNC_ARGS:---extra local}  # compose keeps the local reranker default, which needs torch
     restart: unless-stopped
     # Ollama (embeddings) runs on the host, not in a container: host.docker.internal is the host on Docker Desktop, and the
     # host-gateway line makes the same name work on Linux (where Ollama must listen on 0.0.0.0 or the docker bridge, not only 127.0.0.1)
@@ -42,7 +42,7 @@ services:
       VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
       RERANK_PROVIDER: ${RERANK_PROVIDER:-local}  # "voyage": hosted reranker; "none": dense order only
       RERANK_MODEL: ${RERANK_MODEL:-}
-      PDF_ENGINE: ${PDF_ENGINE:-docling}  # "docling-rs" needs UV_SYNC_ARGS="--extra rust"
+      PDF_ENGINE: ${PDF_ENGINE:-docling-rs}  # "docling" needs the local extra
       REGISTRATION_MODE: ${REGISTRATION_MODE:-off}  # off | approval | open; unset in the app means open, so compose defaults to off
       MAX_PENDING: ${MAX_PENDING:-}
       QUOTA_CHATS_PER_DAY: ${QUOTA_CHATS_PER_DAY:-}

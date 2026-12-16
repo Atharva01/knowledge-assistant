@@ -7,7 +7,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 # PDF_ENGINE=docling-rs needs ~1.5 GB of models, once. Fetched in the background so the health check passes at once; uploads
 # fail until it finishes (the log says "docling.rs models downloaded"). The marker lives on the volume, so a redeploy skips it.
-if [ "$PDF_ENGINE" = "docling-rs" ] && [ ! -f /data/.rust-models-ok ]; then
+if [ "${PDF_ENGINE:-docling-rs}" = "docling-rs" ] && [ ! -f /data/.rust-models-ok ]; then
   ( python -m app.fetch_rust_models && touch /data/.rust-models-ok ) &
 fi
 exec "$@"

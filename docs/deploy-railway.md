@@ -6,7 +6,7 @@ One Railway service runs the image built from the `Dockerfile`, with one volume 
 
 ## Test the image locally first
 ```
-docker build -t rag-railway .   # default extras: rust only, no torch
+docker build -t rag-railway .   # no extras: no torch
 docker run --rm -p 8000:8000 -v rag-data:/data --env-file .env \
   -e PDF_ENGINE=docling-rs -e EMBED_PROVIDER=voyage -e RERANK_PROVIDER=voyage rag-railway
 ```

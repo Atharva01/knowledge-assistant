@@ -3933,6 +3933,7 @@ dependencies = [
     { name = "ag-ui-langgraph" },
     { name = "alembic" },
     { name = "beautifulsoup4" },
+    { name = "docling-rs" },
     { name = "fastapi", extra = ["standard"] },
     { name = "httpx" },
     { name = "langchain" },
@@ -3966,9 +3967,6 @@ local = [
     { name = "torchvision", version = "0.29.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "torchvision", version = "0.29.2+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux'" },
 ]
-rust = [
-    { name = "docling-rs" },
-]
 rust-chunker = [
     { name = "rag-chunker" },
 ]
@@ -3992,7 +3990,7 @@ requires-dist = [
     { name = "arize-phoenix-otel", marker = "extra == 'tracing'", specifier = ">=0.17.3" },
     { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "docling", marker = "extra == 'local'", specifier = ">=2.150.0" },
-    { name = "docling-rs", marker = "extra == 'rust'", specifier = "==2.84.0" },
+    { name = "docling-rs", specifier = "==2.84.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.162.4" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "langchain", specifier = "==1.5.0" },
@@ -4023,7 +4021,7 @@ requires-dist = [
     { name = "torchvision", marker = "sys_platform != 'linux' and extra == 'local'", specifier = ">=0.29.2" },
     { name = "ty", specifier = ">=1.0.0" },
 ]
-provides-extras = ["local", "rust", "rust-chunker", "tracing"]
+provides-extras = ["local", "rust-chunker", "tracing"]
 
 [package.metadata.requires-dev]
 dev = [

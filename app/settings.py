@@ -83,9 +83,9 @@ QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or ""  # sent in the api-key h
 if VECTOR_BACKEND == "qdrant" and QDRANT_URL and not QDRANT_API_KEY:  # an open database must stop the server, not run quietly
     raise ValueError("QDRANT_API_KEY must be set when VECTOR_BACKEND is 'qdrant' and QDRANT_URL points at a server")
 
-# PDF -> markdown engine: "docling" (Python, the default) or "docling-rs" (Rust port, about 5x faster warm, see rust/README.md).
-# Needs `uv sync --extra rust` and a one-time `python -m app.fetch_rust_models`. Unset or empty means "docling".
-PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling").strip().lower()
+# PDF -> markdown engine: "docling-rs" (Rust port, the default, about 5x faster warm, see rust/README.md) or "docling" (Python, needs the local extra).
+# docling-rs needs a one-time `python -m app.fetch_rust_models`. Unset or empty means "docling-rs".
+PDF_ENGINE = (os.environ.get("PDF_ENGINE") or "docling-rs").strip().lower()
 if PDF_ENGINE not in {"docling", "docling-rs"}:  # a typo must stop the server, not quietly pick an engine
     raise ValueError(f"PDF_ENGINE must be 'docling' or 'docling-rs', not {PDF_ENGINE!r}")
 
