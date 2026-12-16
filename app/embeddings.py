@@ -48,18 +48,21 @@ class VoyageEmbeddings(Embeddings):
         self._model, self._dim = model, dim
         self._client = client or httpx.Client(timeout=timeout, headers={"Authorization": f"Bearer {api_key}"})
 
+    def _body(self, texts: list[str], input_type: str) -> dict:
+        return {"input": texts, "model": self._model, "input_type": input_type, "output_dimension": self._dim}
+
     def _embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         out: list[list[float]] = []
         for i in range(0, len(texts), self.BATCH):
             response = self._client.post(
                 self.URL,
-                json={"input": texts[i : i + self.BATCH], "model": self._model, "input_type": input_type, "output_dimension": self._dim},
+                json=self._body(texts[i : i + self.BATCH], input_type),
             )
             response.raise_for_status()
             rows = sorted(response.json()["data"], key=lambda r: r["index"])
             out.extend(r["embedding"] for r in rows)
         if len(out) != len(texts):
-            raise ValueError("Voyage returned a different number of vectors than texts")
+            raise ValueError("The embedding API returned a different number of vectors than texts")
         return out
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -67,6 +70,17 @@ class VoyageEmbeddings(Embeddings):
 
     def embed_query(self, text: str) -> list[float]:
         return self._embed([text], "query")[0]
+
+
+class NvidiaEmbeddings(VoyageEmbeddings):
+    """NVIDIA NIM, testing only (settings.nvidia_api_key). Same response shape as Voyage; documents are "passage" and the width is fixed."""
+
+    URL = "https://integrate.api.nvidia.com/v1/embeddings"
+    BATCH = 32
+
+    def _body(self, texts: list[str], input_type: str) -> dict:
+        input_type = "passage" if input_type == "document" else input_type
+        return {"input": texts, "model": self._model, "input_type": input_type, "encoding_format": "float"}
 
 
 def _sarvam_key() -> str:
@@ -85,6 +99,8 @@ def get_embeddings() -> Embeddings:
         )
     if settings.EMBED_PROVIDER == "voyage":
         return VoyageEmbeddings(settings.EMBED_MODEL, settings.voyage_api_key(), settings.EMBED_DIM)
+    if settings.EMBED_PROVIDER == "nvidia":
+        return NvidiaEmbeddings(settings.EMBED_MODEL, settings.nvidia_api_key(), settings.EMBED_DIM)
     return NomicEmbeddings(
         model=settings.EMBED_MODEL,
         num_ctx=settings.EMBED_NUM_CTX,  # Ollama's default is 2048 and silently truncates; make it explicit

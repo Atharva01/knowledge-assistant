@@ -38,6 +38,7 @@ services:
       QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (32+ random characters)}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}  # testing only: NVIDIA's trial terms forbid production use
       VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
       RERANK_PROVIDER: ${RERANK_PROVIDER:-local}  # "voyage": hosted reranker; "none": dense order only
       RERANK_MODEL: ${RERANK_MODEL:-}

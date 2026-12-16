@@ -7,14 +7,14 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")  # settings below may come from .env; does not override a variable already set in the shell
 DATA = Path(os.environ.get("DATA_DIR") or ROOT)  # everything that must survive a restart lives here; a container mounts a volume and sets DATA_DIR=/data
 
-# embeddings: "ollama" (local nomic-embed-text), "sarvam" (hosted EmbeddingGemma 2, OpenAI-compatible) or "voyage" (hosted Voyage AI)
+# embeddings: "ollama" (local nomic-embed-text), "sarvam" (hosted EmbeddingGemma 2, OpenAI-compatible) or "voyage" or "nvidia" (testing only)
 EMBED_PROVIDER = (os.environ.get("EMBED_PROVIDER") or "ollama").strip().lower()
-if EMBED_PROVIDER not in {"ollama", "sarvam", "voyage"}:  # a typo must stop the server, not quietly pick a provider
-    raise ValueError(f"EMBED_PROVIDER must be 'ollama', 'sarvam' or 'voyage', not {EMBED_PROVIDER!r}")
-_DEFAULT_EMBED_MODEL = {"sarvam": "embeddinggemma-2", "voyage": "voyage-4-lite", "ollama": "nomic-embed-text:v1.5"}
+if EMBED_PROVIDER not in {"ollama", "sarvam", "voyage", "nvidia"}:  # a typo must stop the server, not quietly pick a provider
+    raise ValueError(f"EMBED_PROVIDER must be 'ollama', 'sarvam', 'voyage' or 'nvidia', not {EMBED_PROVIDER!r}")
+_DEFAULT_EMBED_MODEL = {"sarvam": "embeddinggemma-2", "voyage": "voyage-4-lite", "ollama": "nomic-embed-text:v1.5", "nvidia": "nvidia/nemotron-3.5-embed-1b"}
 EMBED_MODEL = (os.environ.get("EMBED_MODEL") or _DEFAULT_EMBED_MODEL[EMBED_PROVIDER]).strip()
 EMBED_NUM_CTX = 2048  # Ollama only: a CHUNK_SIZE chunk (~400 tokens) + prefix stays well under it
-EMBED_DIM = int(os.environ.get("EMBED_DIM") or (1024 if EMBED_PROVIDER == "voyage" else 768))  # the vector column is this wide; Voyage takes 256/512/1024/2048
+EMBED_DIM = int(os.environ.get("EMBED_DIM") or {"voyage": 1024, "nvidia": 2048}.get(EMBED_PROVIDER, 768))  # vector width
 if EMBED_PROVIDER == "sarvam" and EMBED_DIM != 768:  # embeddinggemma-2 has no `dimensions` parameter: any other width is impossible
     raise ValueError("embeddinggemma-2 always returns 768 dimensions; EMBED_DIM must be 768")
 SARVAM_BASE_URL = (os.environ.get("SARVAM_BASE_URL") or "https://api.sarvam.ai/v2").strip()  # the SDK appends /embeddings
@@ -39,13 +39,22 @@ if CHUNKER not in {"python", "rust"}:  # a typo must stop the server, not quietl
 # retrieval (measured in RETRIEVAL_EXPERIMENTS.md, Experiments 2 and 4)
 # reranker: "local" (a cross-encoder on this machine, needs torch), "voyage" (hosted, Voyage AI) or "none" (keep the dense order)
 RERANK_PROVIDER = (os.environ.get("RERANK_PROVIDER") or "local").strip().lower()
-if RERANK_PROVIDER not in {"local", "voyage", "none"}:  # a typo must stop the server, not quietly pick a reranker
-    raise ValueError(f"RERANK_PROVIDER must be 'local', 'voyage' or 'none', not {RERANK_PROVIDER!r}")
+if RERANK_PROVIDER not in {"local", "voyage", "nvidia", "none"}:  # a typo must stop the server, not quietly pick a reranker
+    raise ValueError(f"RERANK_PROVIDER must be 'local', 'voyage', 'nvidia' or 'none', not {RERANK_PROVIDER!r}")
 RERANK_MODEL = (os.environ.get("RERANK_MODEL") or (
     # local: CPU profile; MiniLM-L6-v2 costs ~9x the latency for ~0.04 MRR
-    "rerank-2.5-lite" if RERANK_PROVIDER == "voyage" else "cross-encoder/ms-marco-TinyBERT-L2-v2"
+    {"voyage": "rerank-2.5-lite", "nvidia": "nvidia/nemotron-3.5-rerank-8b"}.get(RERANK_PROVIDER, "cross-encoder/ms-marco-TinyBERT-L2-v2")
 )).strip()
-RERANK_TIMEOUT_SECONDS = float(os.environ.get("RERANK_TIMEOUT_SECONDS") or 5)  # Voyage only: slower than this keeps the dense order for that question
+RERANK_TIMEOUT_SECONDS = float(os.environ.get("RERANK_TIMEOUT_SECONDS") or (30 if RERANK_PROVIDER == "nvidia" else 5))  # slower keeps the dense order
+
+
+def nvidia_api_key() -> str:
+    """NVIDIA NIM free endpoints are for testing and evaluation only: the API Trial Terms forbid production use (1.4) and
+    sending personal or confidential data (2.6). Do not select an nvidia provider on a public deployment."""
+    key = os.environ.get("NVIDIA_API_KEY", "")
+    if not key:
+        raise RuntimeError("NVIDIA_API_KEY must be set in .env (or the environment) when an nvidia provider is selected")
+    return key
 
 
 def voyage_api_key() -> str:
@@ -98,9 +107,10 @@ WEB_MAX_BYTES = 1_000_000  # most bytes read from one web page
 
 # generation: "deepseek" (DEEPSEEK_API_KEY) or "sarvam" (SARVAM_API_KEY, the sarvamai SDK over /v1)
 LLM_PROVIDER = (os.environ.get("LLM_PROVIDER") or "deepseek").strip().lower()
-if LLM_PROVIDER not in {"deepseek", "sarvam"}:  # a typo must stop the server, not quietly pick a model
-    raise ValueError(f"LLM_PROVIDER must be 'deepseek' or 'sarvam', not {LLM_PROVIDER!r}")
-LLM_MODEL = (os.environ.get("LLM_MODEL") or ("sarvam-105b" if LLM_PROVIDER == "sarvam" else "deepseek-v4-flash")).strip()
+if LLM_PROVIDER not in {"deepseek", "sarvam", "nvidia"}:  # a typo must stop the server, not quietly pick a model
+    raise ValueError(f"LLM_PROVIDER must be 'deepseek', 'sarvam' or 'nvidia', not {LLM_PROVIDER!r}")
+_DEFAULT_LLM_MODEL = {"sarvam": "sarvam-105b", "nvidia": "nvidia/nemotron-3-ultra-550b-a55b", "deepseek": "deepseek-v4-flash"}
+LLM_MODEL = (os.environ.get("LLM_MODEL") or _DEFAULT_LLM_MODEL[LLM_PROVIDER]).strip()
 LLM_TEMPERATURE = 0
 LLM_MAX_TOKENS = 2048  # the model spends part of this on hidden reasoning tokens
 

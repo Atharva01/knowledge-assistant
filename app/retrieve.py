@@ -15,6 +15,10 @@ def _refiner() -> Refiner:
         from app.rerank import VoyageReranker
 
         return Refiner(reranker=VoyageReranker(settings.RERANK_MODEL, settings.voyage_api_key(), settings.RERANK_TIMEOUT_SECONDS))
+    if settings.RERANK_PROVIDER == "nvidia":
+        from app.rerank import NvidiaReranker
+
+        return Refiner(reranker=NvidiaReranker(settings.RERANK_MODEL, settings.nvidia_api_key(), settings.RERANK_TIMEOUT_SECONDS))
     from ragrefine.rerank import SentenceTransformersReranker  # lazy, so a hosted reranker never imports torch
 
     # lazy: the cross-encoder loads (and downloads on first use) when the first query arrives

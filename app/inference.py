@@ -8,6 +8,7 @@ from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langchain_deepseek import ChatDeepSeek
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from langchain_sarvam import ChatSarvam
 from pydantic import SecretStr
 
@@ -38,6 +39,13 @@ def get_llm() -> BaseChatModel:
             temperature=settings.LLM_TEMPERATURE,
             max_tokens=settings.LLM_MAX_TOKENS,
             api_key=SecretStr(settings.sarvam_api_key()),
+        )
+    if settings.LLM_PROVIDER == "nvidia":  # testing only, see settings.nvidia_api_key
+        return ChatNVIDIA(
+            model=settings.LLM_MODEL,
+            temperature=settings.LLM_TEMPERATURE,
+            max_tokens=settings.LLM_MAX_TOKENS,
+            api_key=SecretStr(settings.nvidia_api_key()),
         )
     return ChatDeepSeek(
         model=settings.LLM_MODEL, temperature=settings.LLM_TEMPERATURE, max_tokens=settings.LLM_MAX_TOKENS

@@ -30,7 +30,7 @@ class VoyageReranker:
             order = self._order(query, candidates)
         except Exception as exc:  # any failure: keep the dense order. Only the error's class is logged, never the body (it echoes document text)
             log.warning("rerank failed, keeping the dense order", extra={"error": type(exc).__name__, "model": self._model})
-            return [ScoredCandidate(c, 0.0, i, self._model, None, "voyage-fallback") for i, c in enumerate(candidates, start=1)]
+            return [ScoredCandidate(c, 0.0, i, self._model, None, f"{self.backend}-fallback") for i, c in enumerate(candidates, start=1)]
         return [ScoredCandidate(candidates[i], score, rank, self._model, None, self.backend) for rank, (i, score) in enumerate(order, start=1)]
 
     def _order(self, query: str, candidates: Sequence[Candidate]) -> list[tuple[int, float]]:
@@ -41,3 +41,20 @@ class VoyageReranker:
         if sorted(i for i, _ in rows) != list(range(len(candidates))):  # a missing or repeated index would drop or duplicate a chunk
             raise ValueError("Voyage did not score every candidate exactly once")
         return sorted(rows, key=lambda r: -r[1])  # the API sorts already; do not depend on it
+
+
+class NvidiaReranker(VoyageReranker):
+    """NVIDIA NIM, testing only (settings.nvidia_api_key). Same fallback as Voyage; the score is a logit, higher is better."""
+
+    backend = "nvidia"
+
+    def _order(self, query, candidates):
+        response = self._client.post(
+            f"https://ai.api.nvidia.com/v1/retrieval/{self._model}/reranking",
+            json={"model": self._model, "query": {"text": query}, "passages": [{"text": c.text} for c in candidates]},
+        )
+        response.raise_for_status()
+        rows = [(int(r["index"]), float(r["logit"])) for r in response.json()["rankings"]]
+        if sorted(i for i, _ in rows) != list(range(len(candidates))):
+            raise ValueError("NVIDIA did not score every candidate exactly once")
+        return sorted(rows, key=lambda r: -r[1])
