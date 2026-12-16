@@ -12,6 +12,7 @@ from starlette.datastructures import Headers
 from agent.graph import build_agent, open_checkpointer
 from alembic import command
 from app import settings, tracing
+from app.inference import get_llm
 from app.retrieve import warm_up
 from backend import trace
 from backend.auth import secret
@@ -32,7 +33,13 @@ async def lifespan(app: FastAPI):
     trace.tidy(SessionLocal, settings.RUN_RETENTION_DAYS)  # likewise for agent runs, and delete the old ones
     warm_up()  # pay the ~15 s model load at startup, not on the first user request
     async with open_checkpointer() as saver:  # SQLite thread memory, open for the life of the server
-        app.state.chat_agent = LangGraphAgent(name="rag_agent", graph=build_agent(saver), emit_raw_events=False, emit_interrupt_outcome=True)
+        # one agent per model the user may pick; they share the thread memory, so a conversation can switch model between questions
+        agents = {
+            c: LangGraphAgent(name="rag_agent", graph=build_agent(saver, get_llm(c)), emit_raw_events=False, emit_interrupt_outcome=True)
+            for c in settings.LLM_CHOICES or (None,)
+        }
+        app.state.chat_agents = agents
+        app.state.chat_agent = next(iter(agents.values()))  # the default: the first choice
         yield
 
 
@@ -93,7 +100,16 @@ app.include_router(ready.router)
 app.include_router(metrics.router)
 
 
-app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
+class RevalidatedFiles(StaticFiles):
+    """Without this a browser may keep running an old app.js after a deploy. no-cache = ask each time; unchanged files still answer 304."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", RevalidatedFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
 
 
 @app.get("/", include_in_schema=False)

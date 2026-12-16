@@ -212,7 +212,7 @@ function handleEvent(e, calls) {
 
 function chatBody(messages, resume) {
   state.runId = crypto.randomUUID();  // the run's own answer carries it, so it can be flagged before a reload gives the server's id
-  return { threadId: state.thread, runId: state.runId, state: {}, tools: [], context: [], forwardedProps: {}, messages, ...(resume ? { resume } : {}) };
+  return { threadId: state.thread, runId: state.runId, state: {}, tools: [], context: [], forwardedProps: { model: $("#model").value }, messages, ...(resume ? { resume } : {}) };
 }
 async function stream(body, signal) {
   const calls = {};
@@ -471,5 +471,15 @@ setSidebar(narrow() ? false : store("sidebar") !== "closed");
 $("#who").textContent = store("username") || "";
 $("#logout").addEventListener("click", logout);
 
+// ---------- model picker ----------
+async function loadModels() {  // shown only when the server offers a real choice
+  const { models } = await api("/models"), pick = $("#model");
+  pick.replaceChildren(...models.map((id) => new Option(id.slice(id.indexOf(":") + 1) + " · " + id.slice(0, id.indexOf(":")), id)));
+  if (models.includes(store("model"))) pick.value = store("model");
+  pick.hidden = models.length < 2;
+  pick.onchange = () => store("model", pick.value);
+}
+
 // ---------- start ----------
+loadModels().catch(() => {});  // no list: the server answers with its default model
 (async () => { await loadDocs(); pollJobs(); await loadThreads(); await openThread(state.thread); })();

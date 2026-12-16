@@ -1,13 +1,14 @@
 import sys
 import time
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langchain_deepseek import ChatDeepSeek
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from langchain_sarvam import ChatSarvam
 from pydantic import SecretStr
 
@@ -30,18 +31,21 @@ class Answer:
     sources: list[Document]  # the chunks the model was shown, in citation order: [1] is sources[0]
 
 
-@lru_cache(maxsize=1)
-def get_llm() -> BaseChatModel:
-    if settings.LLM_PROVIDER == "sarvam":
-        return ChatSarvam(
-            model=settings.LLM_MODEL,
-            temperature=settings.LLM_TEMPERATURE,
-            max_tokens=settings.LLM_MAX_TOKENS,
-            api_key=SecretStr(settings.sarvam_api_key()),
-        )
-    return ChatDeepSeek(
-        model=settings.LLM_MODEL, temperature=settings.LLM_TEMPERATURE, max_tokens=settings.LLM_MAX_TOKENS
-    )
+@cache
+def get_llm(choice: str | None = None) -> BaseChatModel:
+    """The model for one "provider:model" choice; without one, the first of LLM_CHOICES, else LLM_PROVIDER's model."""
+    choice = choice or next(iter(settings.LLM_CHOICES), None)
+    provider, _, model = choice.partition(":") if choice else (settings.LLM_PROVIDER, "", settings.LLM_MODEL)
+    common = {"model": model, "temperature": settings.LLM_TEMPERATURE, "max_tokens": settings.LLM_MAX_TOKENS}
+    if provider == "nvidia":  # testing only, see settings.nvidia_api_key
+        return ChatNVIDIA(**common, api_key=settings.nvidia_api_key())
+    if provider == "sarvam":
+        key = SecretStr(settings.sarvam_api_key())
+        if model.startswith("sarvam-"):
+            return ChatSarvam(**common, api_key=key)
+        # open-weight models Sarvam hosts (DeepSeek Flash) are on its OpenAI-compatible /v2 API
+        return ChatDeepSeek(**common, api_key=key, base_url=settings.SARVAM_BASE_URL)
+    return ChatDeepSeek(**common)
 
 
 def build_prompt(query: str, chunks: list[Document]) -> list[tuple[str, str]]:

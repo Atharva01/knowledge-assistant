@@ -8,7 +8,7 @@ An agent (LangChain + LangGraph) with read-only document tools sits on top and i
 ## Run
 
 ```
-uv sync
+uv sync --extra local
 ollama pull nomic-embed-text:v1.5          # embeddings
 echo DEEPSEEK_API_KEY=... > .env          # answers
 echo JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") >> .env  # signs login tokens; the server refuses to start without it
@@ -25,7 +25,7 @@ Sign-up on the login page is open: pick a username and password (the username is
 
 Uploads must be real PDFs (the file's first bytes are checked) of at most 50 MB; set `MAX_UPLOAD_MB` in `.env` to change that. Larger files get a 413, other files a 415.
 
-PDF extraction runs on Python Docling by default. `PDF_ENGINE=docling-rs` in `.env` switches to docling.rs (the PyPI package `docling-rs`), a Rust port of Docling: about 5x faster per page and an 11x faster cold start on the spike's 7 PDFs, with the same headings, tables and retrieval scores, but the same peak memory (see `rust/README.md`, including what it did not test: scanned PDFs and Linux). To use it run `uv sync --extra rust` and `python -m app.fetch_rust_models` once (about 1.5 GB of models), then restart the server. An unknown value stops the server at start-up; remove the setting to go back. Documents already ingested are not redone; new uploads use whichever engine is set (the spike's output was near-identical, 179 vs 180 chunks, not byte-identical).
+PDF extraction runs on docling.rs (the PyPI package `docling-rs`) by default, a Rust port of Docling: about 5x faster per page and an 11x faster cold start on the spike's 7 PDFs, with the same headings, tables and retrieval scores, but the same peak memory (see `rust/README.md`, including what it did not test: many scanned PDFs and Linux). Run `python -m app.fetch_rust_models` once (about 1.5 GB of models). `PDF_ENGINE=docling` in `.env` switches to Python Docling (needs `uv sync --extra local`). An unknown value stops the server at start-up; remove the setting to go back to the default. Documents already ingested are not redone; new uploads use whichever engine is set (the spike's output was near-identical, 179 vs 180 chunks, not byte-identical).
 
 Each user may ask 200 questions and upload 30 PDFs per UTC day (`QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`); beyond that the API answers 429 with a `Retry-After` header. `GET /auth/me` shows what is left. Set a limit to `0` for no limit (it then shows `null`).
 
@@ -68,7 +68,7 @@ Every `POST /chat` and `POST /ask` writes one `runs` row (`/ask` runs have `thre
 For a clickable trace tree of each run (model and tool spans, timings, tokens) run an [Arize Phoenix](https://github.com/Arize-ai/phoenix) server and point the app at it. Off by default.
 
 ```
-uv sync --extra tracing                             # 7 small packages: the OpenTelemetry client side
+uv sync --extra local --extra tracing                             # 7 small packages: the OpenTelemetry client side
 uvx --from arize-phoenix==21.0.0 phoenix serve      # the UI on http://localhost:6006 (or the compose profile below)
 PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006    # in .env, then restart; PHOENIX_PROJECT names the project (default rag-one-shot)
 ```
@@ -105,7 +105,7 @@ Security events go on the `security` logger, one line each with an `event` field
 [`rust/chunker`](rust/chunker) is a PyO3 crate that does the markdown chunking (split by heading, split by size, merge tiny chunks) instead of the LangChain splitters. It is a port, not a redesign: `tests/test_chunker_rust.py` checks that it returns the same text and headings, in the same order, as the Python path on seeded random markdown and on every converted document in `docs/processed`.
 
 ```
-uv sync --extra rust-chunker    # builds the crate; needs a Rust toolchain (cargo)
+uv sync --extra local --extra rust-chunker    # builds the crate; needs a Rust toolchain (cargo)
 CHUNKER=rust                    # in .env; the default is python
 cargo test --manifest-path rust/chunker/Cargo.toml
 ```
@@ -128,3 +128,7 @@ Experiment results: [RETRIEVAL_EXPERIMENTS.md](RETRIEVAL_EXPERIMENTS.md).
 Why the project is shaped this way (research assistant, no group ACL, SQLite + Chroma, single-server AWS) is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 What is not done: the Docker image has never been run and the Terraform has never been applied; the evals have not yet been run with the citation and groundedness metrics, so there are no recorded thresholds; the agent has no MCP server, sub-agents or write tools; and there is one server and one ingest worker, so no scaling out.
+
+**NVIDIA NIM (local testing only).** `EMBED_PROVIDER=nvidia`, `RERANK_PROVIDER=nvidia`, `LLM_PROVIDER=nvidia` with `NVIDIA_API_KEY` in `.env` use NVIDIA's free endpoints. Their trial terms forbid production use and sending personal or confidential data, so do not use them on a public deployment or with private PDFs. Vectors are 2048 wide: use a separate `DATA_DIR`, as vectors from another embedding model cannot be searched.
+
+**Model picker.** `LLM_CHOICES=provider:model,provider:model` (providers `deepseek`, `sarvam`, `nvidia`) puts a model list under the question box; the first entry is the default. Only listed models are accepted. Embeddings and rerank are not selectable.

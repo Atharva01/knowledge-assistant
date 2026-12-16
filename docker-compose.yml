@@ -5,10 +5,11 @@ services:
   # The vector database (Rust), used when VECTOR_BACKEND=qdrant. Only the app talks to it, over plain REST/HTTP on port 6333, and no port is
   # published: it is reachable from this compose network only. The API key keeps anything else on that network out. No TLS inside the host.
   qdrant:
+    profiles: [qdrant]  # off by default (Chroma is the store): docker compose --profile qdrant up
     image: qdrant/qdrant:v1.20.2  # same minor version as the qdrant-client in uv.lock
     restart: unless-stopped
     environment:
-      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env (32+ random characters)}
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
     volumes:
       - ${DATA_ROOT:-./data}/qdrant:/qdrant/storage
 
@@ -17,11 +18,8 @@ services:
     build:
       context: .
       args:
-        UV_SYNC_ARGS: ${UV_SYNC_ARGS:-}
+        UV_SYNC_ARGS: ${UV_SYNC_ARGS:---extra local}  # compose keeps the local reranker default, which needs torch
     restart: unless-stopped
-    depends_on:
-      qdrant:
-        condition: service_started
     # Ollama (embeddings) runs on the host, not in a container: host.docker.internal is the host on Docker Desktop, and the
     # host-gateway line makes the same name work on Linux (where Ollama must listen on 0.0.0.0 or the docker bridge, not only 127.0.0.1)
     extra_hosts:
@@ -37,9 +35,25 @@ services:
       # chroma (the default) until the data is copied with `python -m backend.migrate_to_qdrant`; then set VECTOR_BACKEND=qdrant in .env
       VECTOR_BACKEND: ${VECTOR_BACKEND:-chroma}
       QDRANT_URL: http://qdrant:6333
-      QDRANT_API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env (32+ random characters)}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (32+ random characters)}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_CHOICES: ${LLM_CHOICES:-}  # provider:model,provider:model; empty = no picker
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}  # testing only: NVIDIA's trial terms forbid production use
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+      RERANK_PROVIDER: ${RERANK_PROVIDER:-local}  # "voyage": hosted reranker; "none": dense order only
+      RERANK_MODEL: ${RERANK_MODEL:-}
+      PDF_ENGINE: ${PDF_ENGINE:-docling-rs}  # "docling" needs the local extra
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-off}  # off | approval | open; unset in the app means open, so compose defaults to off
+      MAX_PENDING: ${MAX_PENDING:-}
+      QUOTA_CHATS_PER_DAY: ${QUOTA_CHATS_PER_DAY:-}
+      QUOTA_UPLOADS_PER_DAY: ${QUOTA_UPLOADS_PER_DAY:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-}
+      RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-}
+      RATE_LIMIT_CHAT_PER_MINUTE: ${RATE_LIMIT_CHAT_PER_MINUTE:-}
+      RATE_LIMIT_UPLOAD_PER_MINUTE: ${RATE_LIMIT_UPLOAD_PER_MINUTE:-}
+      OPENINFERENCE_HIDE_INPUTS: ${OPENINFERENCE_HIDE_INPUTS:-}
+      OPENINFERENCE_HIDE_OUTPUTS: ${OPENINFERENCE_HIDE_OUTPUTS:-}
       SIGNUP_CLOSED: ${SIGNUP_CLOSED:-false}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}  # the app's own limit; Caddy's body cap below follows it
       PHOENIX_COLLECTOR_ENDPOINT: ${PHOENIX_COLLECTOR_ENDPOINT:-}  # empty = no tracing; see the phoenix service below
