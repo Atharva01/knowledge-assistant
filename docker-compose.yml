@@ -18,7 +18,7 @@ services:
     build:
       context: .
       args:
-        UV_SYNC_ARGS: ${UV_SYNC_ARGS:---extra rust}
+        UV_SYNC_ARGS: ${UV_SYNC_ARGS:---extra rust --extra local}  # compose keeps the local defaults (Python Docling, local reranker), which need torch
     restart: unless-stopped
     # Ollama (embeddings) runs on the host, not in a container: host.docker.internal is the host on Docker Desktop, and the
     # host-gateway line makes the same name work on Linux (where Ollama must listen on 0.0.0.0 or the docker bridge, not only 127.0.0.1)

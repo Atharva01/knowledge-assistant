@@ -41,7 +41,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       # --frozen: exactly the versions in uv.lock (CPU-only torch on Linux, see pyproject.toml). Python comes from .python-version.
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra local
       # The offline suite: fake embeddings and a fake reranker, so no Ollama and no model downloads.
       # Integration tests (real Ollama and Docling) are deselected by pytest.ini.
       - run: uv run pytest --cov-report=xml
@@ -70,7 +70,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra local
       - run: uv run ruff check .
       - run: uv run pyright
 
@@ -165,7 +165,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra local
       - run: uv run pytest --no-cov
         env:
           VECTOR_BACKEND: qdrant

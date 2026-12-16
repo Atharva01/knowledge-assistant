@@ -4,8 +4,8 @@ Two optional pieces, both off by default. Nothing changes until you set a variab
 
 | Piece | Setting | What it is | Whose code |
 |---|---|---|---|
-| PDF extraction | `PDF_ENGINE=docling-rs` | [docling.rs](https://github.com/docling-project/docling.rs), a Rust port of Docling (PyPI `docling-rs`, installed with `uv sync --extra rust`) | The docling-project's; this repo only has the Python glue (`app/settings.py`, `ingest.convert()`, `app/fetch_rust_models.py`) |
-| Markdown chunking | `CHUNKER=rust` | [`rust/chunker`](chunker), a PyO3 crate (installed with `uv sync --extra rust-chunker`, needs a Rust toolchain) | Written here |
+| PDF extraction | `PDF_ENGINE=docling-rs` | [docling.rs](https://github.com/docling-project/docling.rs), a Rust port of Docling (PyPI `docling-rs`, installed with `uv sync --extra local --extra rust`) | The docling-project's; this repo only has the Python glue (`app/settings.py`, `ingest.convert()`, `app/fetch_rust_models.py`) |
+| Markdown chunking | `CHUNKER=rust` | [`rust/chunker`](chunker), a PyO3 crate (installed with `uv sync --extra local --extra rust-chunker`, needs a Rust toolchain) | Written here |
 
 ## docling.rs instead of Python Docling
 
@@ -48,7 +48,7 @@ would score lower. Not measured here: the same pages through Python Docling's OC
 ### Switching
 
 ```
-uv sync --extra rust
+uv sync --extra local --extra rust
 python -m app.fetch_rust_models     # one-time model download, about 1.5 GB
 PDF_ENGINE=docling-rs               # in .env; the default is docling
 ```
