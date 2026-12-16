@@ -100,7 +100,16 @@ app.include_router(ready.router)
 app.include_router(metrics.router)
 
 
-app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
+class RevalidatedFiles(StaticFiles):
+    """Without this a browser may keep running an old app.js after a deploy. no-cache = ask each time; unchanged files still answer 304."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", RevalidatedFiles(directory=Path(__file__).with_name("static")), name="static")  # app.css, app.js, markdown.js
 
 
 @app.get("/", include_in_schema=False)

@@ -43,3 +43,7 @@ def test_the_chosen_model_answers_and_the_first_is_the_default(two_models, user_
 
 def test_a_model_that_is_not_listed_is_refused(two_models, user_store):
     assert ask("deepseek:expensive", "m3").status_code == 400
+
+
+def test_static_files_are_revalidated_so_a_deploy_reaches_open_browsers():
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
