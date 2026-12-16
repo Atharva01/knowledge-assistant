@@ -111,6 +111,12 @@ if LLM_PROVIDER not in {"deepseek", "sarvam", "nvidia"}:  # a typo must stop the
     raise ValueError(f"LLM_PROVIDER must be 'deepseek', 'sarvam' or 'nvidia', not {LLM_PROVIDER!r}")
 _DEFAULT_LLM_MODEL = {"sarvam": "sarvam-105b", "nvidia": "nvidia/nemotron-3-ultra-550b-a55b", "deepseek": "deepseek-v4-flash"}
 LLM_MODEL = (os.environ.get("LLM_MODEL") or _DEFAULT_LLM_MODEL[LLM_PROVIDER]).strip()
+# Models a user may pick in the chat, "provider:model" separated by commas; the first is the default. Empty: only LLM_PROVIDER's model, no picker.
+LLM_CHOICES = tuple(c.strip() for c in (os.environ.get("LLM_CHOICES") or "").split(",") if c.strip())
+for _choice in LLM_CHOICES:
+    _provider, _, _model = _choice.partition(":")
+    if _provider not in {"deepseek", "sarvam", "nvidia"} or not _model:
+        raise ValueError(f"LLM_CHOICES entries must be provider:model with provider deepseek, sarvam or nvidia, not {_choice!r}")
 LLM_TEMPERATURE = 0
 LLM_MAX_TOKENS = 2048  # the model spends part of this on hidden reasoning tokens
 

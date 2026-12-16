@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import settings
 from backend import quota, trace
 from backend.auth import current_user
 from backend.db import get_session_factory
@@ -69,6 +70,24 @@ def is_reasoning(event) -> bool:
 running: set[str] = set()
 
 
+@router.get("/models")
+def models(user: User = Depends(current_user)) -> dict:
+    """The models a question may be asked with; the first is the default. Empty: there is nothing to pick."""
+    return {"models": list(settings.LLM_CHOICES)}
+
+
+def agent_for(input_data: RunAgentInput, request: Request):
+    """The agent for the model the page asked for (forwardedProps.model). Only configured models: a client cannot name any other."""
+    props = input_data.forwarded_props
+    choice = props.get("model") if isinstance(props, dict) else None
+    if not choice:
+        return getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
+    agent = getattr(request.app.state, "chat_agents", {}).get(choice) if isinstance(choice, str) else None
+    if agent is None:
+        raise HTTPException(400, "that model is not available")
+    return agent
+
+
 @router.post("/chat")
 async def chat(
     input_data: RunAgentInput, request: Request, factory: sessionmaker = Depends(get_session_factory),
@@ -86,7 +105,8 @@ async def chat(
 
 
 async def start_run(input_data: RunAgentInput, request: Request, factory: sessionmaker, user: User) -> StreamingResponse:
-    agent = getattr(request.app.state, "chat_agent", None)  # built once in the lifespan (backend/main.py)
+    agent = agent_for(input_data, request)
+    input_data = input_data.model_copy(update={"forwarded_props": {}})  # ours only: the AG-UI adapter has its own uses for this field
     if agent is None:
         raise HTTPException(503, "chat agent is not ready")
     if input_data.resume:  # answering a question: it must be this person's thread and a question that is still open

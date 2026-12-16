@@ -130,3 +130,5 @@ Why the project is shaped this way (research assistant, no group ACL, SQLite + C
 What is not done: the Docker image has never been run and the Terraform has never been applied; the evals have not yet been run with the citation and groundedness metrics, so there are no recorded thresholds; the agent has no MCP server, sub-agents or write tools; and there is one server and one ingest worker, so no scaling out.
 
 **NVIDIA NIM (local testing only).** `EMBED_PROVIDER=nvidia`, `RERANK_PROVIDER=nvidia`, `LLM_PROVIDER=nvidia` with `NVIDIA_API_KEY` in `.env` use NVIDIA's free endpoints. Their trial terms forbid production use and sending personal or confidential data, so do not use them on a public deployment or with private PDFs. Vectors are 2048 wide: use a separate `DATA_DIR`, as vectors from another embedding model cannot be searched.
+
+**Model picker.** `LLM_CHOICES=provider:model,provider:model` (providers `deepseek`, `sarvam`, `nvidia`) puts a model list under the question box; the first entry is the default. Only listed models are accepted. Embeddings and rerank are not selectable.
