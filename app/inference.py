@@ -38,13 +38,13 @@ def get_llm(choice: str | None = None) -> BaseChatModel:
     provider, _, model = choice.partition(":") if choice else (settings.LLM_PROVIDER, "", settings.LLM_MODEL)
     common = {"model": model, "temperature": settings.LLM_TEMPERATURE, "max_tokens": settings.LLM_MAX_TOKENS}
     if provider == "nvidia":  # testing only, see settings.nvidia_api_key
-        return ChatNVIDIA(**common, api_key=SecretStr(settings.nvidia_api_key()))
+        return ChatNVIDIA(**common, api_key=settings.nvidia_api_key())
     if provider == "sarvam":
         key = SecretStr(settings.sarvam_api_key())
         if model.startswith("sarvam-"):
             return ChatSarvam(**common, api_key=key)
         # open-weight models Sarvam hosts (DeepSeek Flash) are on its OpenAI-compatible /v2 API
-        return ChatDeepSeek(**common, api_key=key, api_base=settings.SARVAM_BASE_URL)
+        return ChatDeepSeek(**common, api_key=key, base_url=settings.SARVAM_BASE_URL)
     return ChatDeepSeek(**common)
 
 
