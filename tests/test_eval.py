@@ -44,3 +44,22 @@ def test_agent_run_can_read_another_question_file_and_skip_the_one_shot(tmp_path
     asyncio.run(agent_run.main(None, 1, qa, skip_oneshot=True))
     saved = json.loads((tmp_path / "eval" / "agent_run_answers.cross.json").read_text(encoding="utf-8"))
     assert saved[0]["oneshot"] is None and saved[0]["agent"] == "alpha and beta"
+
+
+def test_a_failed_rerank_call_is_counted(monkeypatch):
+    import logging
+
+    from ragrefine import Candidate
+
+    from app.rerank import VoyageReranker
+
+    reranker = VoyageReranker("m", "k")
+    monkeypatch.setattr(reranker, "_order", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+    failures = run.RerankFailures(logging.WARNING)
+    logger = logging.getLogger("app.rerank")
+    logger.addHandler(failures)
+    try:
+        reranker.rank("q", [Candidate(id="a", text="a", retrieval_rank=1, retrieval_score=0.0)])
+    finally:
+        logger.removeHandler(failures)
+    assert failures.count == 1
