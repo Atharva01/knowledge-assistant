@@ -6,6 +6,7 @@ from ragrefine import Candidate, CandidateSet, Refiner
 
 from app import settings
 from app.embeddings import get_embeddings
+from app.lexical import rrf
 from app.vectorstore import get_vector_store
 
 
@@ -37,11 +38,18 @@ def warm_up() -> None:
 
 
 def retrieve(
-    query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None, owner: int | None = None
+    query: str, k: int = settings.TOP_K, n: int = settings.CANDIDATES, source: str | None = None, owner: int | None = None,
+    hybrid: bool | None = None,
 ) -> list[Document]:
-    """Dense top-n from the owner's collection, reranked by a cross-encoder; returns the best k stored chunks.
-    `source` (a PDF file name) restricts the search to one document."""
-    hits = get_vector_store(owner).search(query, k=n, source=source)
+    """Candidates from the owner's collection, reranked by a cross-encoder; returns the best k stored chunks. With HYBRID_SEARCH the
+    candidates are the dense top-n and the BM25 top-n fused by rank (RRF), so an exact term the embedding misses still gets in.
+    `source` (a PDF file name) restricts the search to one document; `hybrid` overrides the setting (the eval compares both)."""
+    store = get_vector_store(owner)
+    hits = store.search(query, k=n, source=source)
+    if (settings.HYBRID_SEARCH if hybrid is None else hybrid) and hits:  # no dense hit: empty store or filter, nothing to match by keyword
+        words = store.keyword_search(query, n, source)
+        docs = {cast(str, d.id): d for d, _ in [*hits, *words]}
+        hits = [(docs[i], score) for i, score in rrf([[cast(str, d.id) for d, _ in hits], [cast(str, d.id) for d, _ in words]])[:n]]
     if not hits:  # empty store: skip loading the model
         return []
     if settings.RERANK_PROVIDER == "none":

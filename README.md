@@ -1,6 +1,6 @@
 # rag-one-shot
 
-Local RAG over research PDFs: Docling -> markdown -> chunks -> embeddings -> Chroma -> rerank -> DeepSeek.
+Local RAG over research PDFs: Docling -> markdown -> chunks -> embeddings -> Chroma -> hybrid search (vector + BM25, fused by rank) -> rerank -> DeepSeek.
 Embeddings run locally (`nomic-embed-text:v1.5` through Ollama) or on Sarvam's hosted `embeddinggemma-2`; both return 768 dimensions.
 Answers come from DeepSeek or Sarvam's `sarvam-105b`. The switches are `EMBED_PROVIDER` and `LLM_PROVIDER` in `.env`.
 An agent (LangChain + LangGraph) with read-only document tools sits on top and is served over AG-UI.
@@ -130,5 +130,7 @@ Why the project is shaped this way (research assistant, no group ACL, SQLite + C
 What is not done: the Docker image has never been run and the Terraform has never been applied; the evals have not yet been run with the citation and groundedness metrics, so there are no recorded thresholds; the agent has no MCP server, sub-agents or write tools; and there is one server and one ingest worker, so no scaling out.
 
 **NVIDIA NIM (local testing only).** `EMBED_PROVIDER=nvidia`, `RERANK_PROVIDER=nvidia`, `LLM_PROVIDER=nvidia` with `NVIDIA_API_KEY` in `.env` use NVIDIA's free endpoints. Their trial terms forbid production use and sending personal or confidential data, so do not use them on a public deployment or with private PDFs. Vectors are 2048 wide: use a separate `DATA_DIR`, as vectors from another embedding model cannot be searched.
+
+**Hybrid search.** Each question runs a vector search and a BM25 keyword search over the same chunks; the two ranked lists are merged by position (reciprocal rank fusion, constant 60) and the merged top 30 go to the reranker. This finds exact terms (a code, a dataset name) that an embedding blurs. `HYBRID_SEARCH=false` goes back to vector-only. The BM25 index is built in memory from the owner's chunks on the first search and rebuilt after any upload or delete.
 
 **Model picker.** `LLM_CHOICES=provider:model,provider:model` (providers `deepseek`, `sarvam`, `nvidia`) puts a model list under the question box; the first entry is the default. Only listed models are accepted. Embeddings and rerank are not selectable.

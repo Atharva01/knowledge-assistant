@@ -65,7 +65,8 @@ def voyage_api_key() -> str:
     return key
 
 
-CANDIDATES = 30  # dense top-n handed to the reranker
+CANDIDATES = 30  # candidates handed to the reranker
+HYBRID_SEARCH = (os.environ.get("HYBRID_SEARCH") or "true").strip().lower() in {"1", "true", "yes"}  # BM25 + dense, fused by rank (RRF), then reranked
 TOP_K = 5  # chunks returned
 
 # storage
