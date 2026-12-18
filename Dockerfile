@@ -25,6 +25,7 @@ COPY alembic ./alembic
 COPY app ./app
 COPY agent ./agent
 COPY backend ./backend
+COPY eval ./eval
 COPY docker-entrypoint.sh ./
 RUN sed -i 's/$//' docker-entrypoint.sh  # LF only, whatever the checkout did
 

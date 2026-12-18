@@ -1,0 +1,19 @@
+{"q": "Which fonts are the best indicators of high quality?", "source": "1901.01010.pdf", "id": "e438445cf823893c841b2bc26cdce32ccc3f5cbe"}
+{"q": "What are the languages represented in the DSL datasets? ", "source": "1911.07555.pdf", "id": "6415f38a06c2f99e8627e8ba6251aa4b364ade2d"}
+{"q": "How big is Augmented LibriSpeech dataset?", "source": "2002.01320.pdf", "id": "ffde866b1203a01580eb33237a0bb9da71c75ecf"}
+{"q": "How many layers does their model have?", "source": "1910.06592.pdf", "id": "8e12b5c459fa963b3e549deadb864c244879fe82"}
+{"q": "how many training samples do you have for training?", "source": "1703.04001.pdf", "id": "6c96e910bd98c9fd58ba2050f99b9c9bac69840a"}
+{"q": "Which languages do they evaluate on?", "source": "1901.10133.pdf", "id": "a8c862d8c5da3f060eedf3395a3d0a97fd8a12d8"}
+{"q": "Why do they experiment with RNNs instead of transformers for this task?", "source": "1905.11268.pdf", "id": "67ec8ef85844e01746c13627090dc2706bb2a4f3"}
+{"q": "How do they measure style transfer success?", "source": "1903.11283.pdf", "id": "a66a275a817f980c36e0b67d2e00bd823f63abf8"}
+{"q": "What dataset do they use for analysis?", "source": "1907.01468.pdf", "id": "f903396d943541a8cc65edefb04ca37814ed30dd"}
+{"q": "Can their indexing-based method be applied to create other QA datasets in other domains, and not just Wikipedia?", "source": "1801.02073.pdf", "id": "c34e80fbbfda0f1786d3b00e06cef5ada78a3f3c"}
+{"q": "how many humans evaluated the results?", "source": "1909.01383.pdf", "id": "627b8d7b5b985394428c974aca5ba0c1bbbba377"}
+{"q": "What does the TextWorld ACG dataset contain?", "source": "1810.05241.pdf", "id": "b2ecfd5480a2a4be98730e2d646dfb84daedab17"}
+{"q": "How large are the textual descriptions of entities?", "source": "1611.08661.pdf", "id": "2e37e681942e28b5b05639baaff4cd5129adb5fb"}
+{"q": "Is it possible to convert a cloze-style questions to a naturally-looking questions?", "source": "1804.00720.pdf", "id": "63c3550c6fb42f41a0c93133e9fca12ac00df9b3"}
+{"q": "By how much do they improve the efficacy of the attention mechanism?", "source": "1612.02482.pdf", "id": "44497509fdf5e87cff05cdcbe254fbd288d857ad"}
+{"q": "When is this paper published?", "source": "1902.09243.pdf", "id": "63488da6c7aff9e374561a24ba224e9ce7f65e40"}
+{"q": "What metric is used to evaluate PolyReponse system?", "source": "1909.01296.pdf", "id": "31101dc9937f108e27e08a5f34be44f0090b8b6b"}
+{"q": "What kind of stylistic features are obtained?", "source": "1701.05574.pdf", "id": "22732cb9476e521452bf0538f3fdb94cf3867651"}
+{"q": "What is the reported agreement for the annotation?", "source": "1903.07406.pdf", "id": "312e9cc11b9036a6324bdcb64eca6814053ffa17"}

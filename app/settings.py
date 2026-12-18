@@ -73,7 +73,7 @@ TOP_K = 5  # chunks returned
 RAW_DIR = DATA / "docs" / "raw"  # every ingested PDF is kept here: the source of truth
 MARKDOWN_DIR = DATA / "docs" / "processed"  # cleaned Docling markdown, one <pdf name>.md per document (read by the agent's tools)
 CHROMA_PATH = str(DATA / "chroma_db")  # absolute, so it doesn't depend on the working directory
-COLLECTION = "docs"
+COLLECTION = (os.environ.get("COLLECTION_PREFIX") or "docs").strip()  # set it apart when two deployments share one Qdrant cluster: collections are per user id
 
 # vector database: "chroma" (local folder, one writer) or "qdrant" (a server over plain REST/HTTP, see docs/designs/qdrant-implementation-plan.md)
 VECTOR_BACKEND = (os.environ.get("VECTOR_BACKEND") or "chroma").strip().lower()
