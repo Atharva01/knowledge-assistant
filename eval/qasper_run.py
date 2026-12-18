@@ -2,7 +2,7 @@
 
   python -m eval.qasper_run fetch  --pdfs /data/qasper-pdfs                  # download the papers named in eval/qasper.jsonl from arXiv
   python -m eval.qasper_run ingest --pdfs /data/qasper-pdfs --owner <user>    # parse, chunk, embed and store them in that user's library
-  python -m eval.qasper_run run    --owner <user>                             # five configs, two scopes, with request and token counts
+  python -m eval.qasper_run run    --owner <user> [--limit 5]                 # five configs, two scopes, with request and token counts
 
 The user's library must hold only these papers. Every NVIDIA call is counted (requests, retries, total_tokens from the response)
 so the cost of a run is a measured number. NVIDIA's free endpoints are for testing only and must not see personal files.
@@ -104,7 +104,7 @@ def ingest(pdfs: Path, owner: int) -> None:
     print("COUNTS", dict(COUNT))
 
 
-def evaluate(owner: int) -> None:
+def evaluate(owner: int, limit: int | None = None) -> None:
     from app.vectorstore import get_vector_store
 
     counting_post()
@@ -114,7 +114,7 @@ def evaluate(owner: int) -> None:
     rows = [json.loads(line) for line in QA.read_text(encoding="utf-8").splitlines() if line.strip()]
     corpus = {run.key(d.metadata): (run.norm(d.page_content), d.metadata["source"]) for d in store.scan(with_text=True)}
     relevant = [{k for k, (text, src) in corpus.items() if src == r["source"] and all(run.norm(a) in text for a in r["answer_contains"])} for r in rows]
-    kept = [(r, rel) for r, rel in zip(rows, relevant, strict=True) if rel]
+    kept = [(r, rel) for r, rel in zip(rows, relevant, strict=True) if rel][:limit]  # --limit: a smoke test before the full run
     print(f"{len(kept)} of {len(rows)} questions have a matching chunk | corpus: {len(corpus)} chunks")
 
     def ranked(name, q, source):
@@ -148,10 +148,11 @@ if __name__ == "__main__":
     parser.add_argument("step", choices=("fetch", "ingest", "run"))
     parser.add_argument("--pdfs", type=Path)
     parser.add_argument("--owner")
+    parser.add_argument("--limit", type=int, help="run: only the first N questions (a smoke test)")
     args = parser.parse_args()
     if args.step == "fetch":
         fetch(args.pdfs)
     elif args.step == "ingest":
         ingest(args.pdfs, run.owner_id(args.owner))
     else:
-        evaluate(run.owner_id(args.owner))
+        evaluate(run.owner_id(args.owner), args.limit)
