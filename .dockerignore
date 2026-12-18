@@ -14,9 +14,8 @@ agent_state.db*
 app.db*
 docs
 
-# not needed at run time
+# not needed at run time (eval/ is kept: the eval runs inside the image, see docs/eval-railway.md)
 tests
-eval
 terraform
 deploy
 *.md
