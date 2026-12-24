@@ -98,6 +98,18 @@ def test_approval_mode_refuses_signups_when_too_many_are_pending(real_auth, _tmp
     assert client.post("/auth/signup", json={"username": "second", "password": "correct horse"}).status_code == 202
 
 
+def test_open_signup_stops_at_max_users(real_auth, _tmp_db, monkeypatch):
+    from app import settings
+
+    monkeypatch.setenv("REGISTRATION_MODE", "open")
+    monkeypatch.setattr(settings, "MAX_USERS", 3)  # the suite's autouse "tester" is already one of them
+    for name in ("first", "second"):
+        assert client.post("/auth/signup", json={"username": name, "password": "correct horse"}).status_code == 201
+    assert client.get("/auth/options").json()["signup"] is False
+    r = client.post("/auth/signup", json={"username": "third", "password": "correct horse"})
+    assert r.status_code == 403 and "full" in r.json()["detail"]
+
+
 def test_admins_are_not_limited_by_quotas(_tmp_db, monkeypatch):
     from app import settings
     from backend import quota

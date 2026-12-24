@@ -25,6 +25,7 @@ from backend.auth import (
     rotate_refresh,
     set_refresh_cookie,
     throttle_signup,
+    users_full,
 )
 from backend.db import get_db
 from backend.models import User
@@ -40,9 +41,9 @@ def tokens(db: Session, request: Request, response: Response, user: User, family
 
 
 @router.get("/options", response_model=OptionsOut)
-def options() -> OptionsOut:
+def options(db: Session = Depends(get_db)) -> OptionsOut:
     mode = registration_mode()
-    return OptionsOut(signup=mode != "off", mode=mode)
+    return OptionsOut(signup=mode != "off" and not users_full(db), mode=mode)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -68,6 +69,9 @@ def signup(req: SignupRequest, request: Request, response: Response, db: Session
     if mode == "off":
         event("auth.signup_refused", logging.WARNING, reason="closed", client=client_address(request))
         raise HTTPException(403, "sign-up is closed")
+    if users_full(db):
+        event("auth.signup_refused", logging.WARNING, reason="user_cap", client=client_address(request))
+        raise HTTPException(403, "sign-up is full")
     # The throttle is per address, so without a cap anyone could bury real requests under pending rows.
     if mode == "approval" and (db.scalar(select(func.count()).select_from(User).where(User.status == "pending")) or 0) >= settings.MAX_PENDING:
         event("auth.signup_refused", logging.WARNING, reason="pending_cap", client=client_address(request))

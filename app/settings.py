@@ -153,6 +153,8 @@ RUN_RETENTION_DAYS =int(os.environ.get("RUN_RETENTION_DAYS") or 30)  # agent run
 
 MAX_PENDING =int(os.environ.get("MAX_PENDING") or 50)  # accounts waiting for approval at once (REGISTRATION_MODE=approval), then sign-up answers 503
 
+MAX_USERS = int(os.environ.get("MAX_USERS") or 0)  # most non-admin accounts that may exist (any status); sign-up answers 403 beyond it; 0 = no cap
+
 AUTH_ATTEMPTS = 10  # logins plus sign-ups one IP address may try per window, then 429
 AUTH_WINDOW_SECONDS = 300
 # life of the JWT the page sends; the signing secret comes from the JWT_SECRET environment variable

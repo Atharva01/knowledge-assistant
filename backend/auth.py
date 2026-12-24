@@ -69,6 +69,11 @@ def signup_open() -> bool:
     return registration_mode() != "off"
 
 
+def users_full(db: Session) -> bool:
+    """True once settings.MAX_USERS non-admin accounts exist. Near the cap two simultaneous sign-ups can overshoot it by one or two."""
+    return settings.MAX_USERS > 0 and (db.scalar(select(func.count()).select_from(User).where(User.role != "admin")) or 0) >= settings.MAX_USERS
+
+
 class UsernameTaken(Exception):
     pass
 
