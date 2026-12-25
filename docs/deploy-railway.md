@@ -23,12 +23,38 @@ Check that `/health` answers, that the log later says `docling.rs models downloa
 | `EMBED_PROVIDER`, `RERANK_PROVIDER` | `voyage` |
 | `VOYAGE_API_KEY`, `DEEPSEEK_API_KEY` | your keys (Railway secrets, never the repo) |
 | `JWT_SECRET` | 48+ random characters |
-| `REGISTRATION_MODE` | `approval` (or `off` and create users with `python -m backend.create_user`) |
+| `REGISTRATION_MODE` | `approval` (or `off` and create users with `python -m backend.create_user`). With Google sign-in, the recommended value is `open` together with `MAX_USERS`. New Google accounts follow the mode: `open` = active at once, `approval` = pending, `off` = existing users only |
+| `GOOGLE_CLIENT_ID` | Public OAuth client id from Google Cloud Console. When set, the login page shows the Google button and password sign-up is closed. See [Google sign-in](#google-sign-in) |
+| `MAX_USERS` | Most non-admin accounts that may exist, e.g. `50`. `0` = no cap |
 | `QUOTA_CHATS_PER_DAY`, `QUOTA_UPLOADS_PER_DAY`, `MAX_UPLOAD_MB` | e.g. `50`, `5`, `20` |
 | `FORWARDED_ALLOW_IPS` | `*` (Railway's proxy addresses are not fixed) |
 | `LOG_LEVEL` | `INFO` |
 4. Settings: **spend limit** on the project, so abuse cannot run up a bill.
 5. Generate the public domain. Open it, register, then approve yourself: `PATCH /admin/users/{id}` with `{"status":"active"}`, or run `python -m backend.create_user` in the Railway shell.
+
+## Google sign-in
+Optional. Users sign in with their Google account and no password.
+
+1. Open Google Cloud Console > **APIs & Services** > **Credentials** > **Create credentials** > **OAuth client ID**. Set the type to **Web application**.
+2. Under **Authorized JavaScript origins** add:
+
+   | Origin | When |
+   |---|---|
+   | `https://<your-app>.up.railway.app` | Railway deploy |
+   | `http://localhost:8000` | Local runs |
+
+   No redirect URI is needed. The button uses the ID-token popup flow. No client secret is used or stored.
+3. **OAuth consent screen**: user type **External**. Scopes: only `openid`, `email`, `profile`. Click **Publish app** so the status reads **In production**. While it says **Testing**, only listed test users (max 100) can sign in. Basic scopes need no Google verification.
+4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). It is public, not a secret. Put it in the Railway variable `GOOGLE_CLIENT_ID` and redeploy.
+
+### How it behaves
+- The server verifies each token: signature, audience, issuer, expiry, verified email, and a signed nonce (valid 5 minutes, not single-use: someone who captures a token and its nonce can replay them until it expires).
+- Accounts are keyed on Google's user id, never on the email.
+- Google users are always plain users, never admin.
+- Password login stays for admins and existing users.
+- The first admin is still made with `python -m backend.create_user <name> --admin`.
+- Admins can disable an account with `python -m backend.manage_user <name> --disable`.
+- Once `MAX_USERS` accounts exist, new sign-ups are refused with "sign-up is full".
 
 ## Vercel front end (optional)
 Vercel serves the UI from `backend/static` and forwards API calls to Railway (`backend/static/vercel.json`), so the browser sees one origin and the login cookie keeps working. **Not yet run on Vercel.**

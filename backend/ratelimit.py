@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 
 # Routes are charged by name, so one endpoint's flood cannot lock a visitor out of the rest of the app.
 ROUTES = {
-    "auth": {("POST", "/auth/login"), ("POST", "/auth/signup"), ("POST", "/auth/refresh"), ("POST", "/auth/logout")},
+    "auth": {("POST", "/auth/login"), ("POST", "/auth/signup"), ("POST", "/auth/refresh"), ("POST", "/auth/logout"),
+             ("POST", "/auth/google"), ("GET", "/auth/google/nonce")},
     "chat": {("POST", "/chat"), ("POST", "/ask")},
     "upload": {("POST", "/documents")},
 }

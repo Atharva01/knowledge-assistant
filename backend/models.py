@@ -11,13 +11,15 @@ def now() -> datetime:
 
 
 class User(Base):
-    """A person who can log in. Created by `python -m backend.create_user` (no public sign-up)."""
+    """A person who can log in. Accounts come from the command line (`python -m backend.create_user`), the sign-up page, or Google sign-in."""
 
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(unique=True)
-    password_hash: Mapped[str]  # scrypt, "salt$digest"
+    password_hash: Mapped[str | None]  # scrypt, "salt$digest"; NULL for accounts that only sign in with Google
+    google_sub: Mapped[str | None] = mapped_column(unique=True, default=None)  # Google's stable user id
+    email: Mapped[str | None] = mapped_column(default=None)
     role: Mapped[str] = mapped_column(default="user", server_default="user")  # "user" | "admin"
     status: Mapped[str] = mapped_column(default="active", server_default="active")  # "active" | "pending" (awaiting approval) | "disabled"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

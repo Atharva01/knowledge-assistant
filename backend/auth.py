@@ -8,7 +8,7 @@ import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import jwt
 from dotenv import load_dotenv
@@ -24,6 +24,8 @@ from backend.db import get_db
 from backend.models import LoginAttempt, RefreshToken, User
 
 load_dotenv(settings.ROOT / ".env")  # does not override a variable already set in the shell
+if TYPE_CHECKING:
+    from backend.google import GoogleIdentity  # google.py imports secret() from here
 _bearer = HTTPBearer(auto_error=False)  # auto_error off: a missing header becomes our own 401 below
 
 
@@ -67,6 +69,11 @@ def registration_mode() -> str:
 
 def signup_open() -> bool:
     return registration_mode() != "off"
+
+
+def users_full(db: Session) -> bool:
+    """True once settings.MAX_USERS non-admin accounts exist. Near the cap two simultaneous sign-ups can overshoot it by one or two."""
+    return settings.MAX_USERS > 0 and (db.scalar(select(func.count()).select_from(User).where(User.role != "admin")) or 0) >= settings.MAX_USERS
 
 
 class UsernameTaken(Exception):
@@ -141,8 +148,58 @@ def throttle_signup(db: Session, request: Request) -> None:
 
 def authenticate(db: Session, username: str, password: str) -> User | None:
     user = db.scalar(select(User).where(User.username == normalize_username(username)))
-    ok = check_password(password, user.password_hash if user else _DUMMY_HASH)
-    return user if user and ok else None
+    stored = user.password_hash if user else None
+    ok = check_password(password, stored or _DUMMY_HASH)  # a Google-only account (no hash) costs the same as an unknown name
+    return user if user and stored and ok else None
+
+
+def google_enabled() -> bool:
+    return bool(settings.GOOGLE_CLIENT_ID)
+
+
+def _google_username(email: str) -> str:
+    local = re.sub(r"[^a-z0-9_.-]", "_", email.split("@")[0].lower())[:20]
+    if len(local) < 3:
+        local += "user"
+    return f"{local}-{secrets.token_hex(2)}"
+
+
+def find_or_create_google_user(db: Session, identity: "GoogleIdentity", request: Request) -> User:
+    """The account for a verified Google identity, matched on the stable `sub` (never on email). A new one obeys the
+    same closed / cap / approval rules as password sign-up."""
+    user = db.scalar(select(User).where(User.google_sub == identity.sub))
+    if user is not None:
+        if user.email != identity.email:
+            user.email = identity.email
+            db.commit()
+        return user
+    mode = registration_mode()
+    client = client_address(request)
+    if mode == "off":
+        event("auth.signup_refused", logging.WARNING, reason="closed", client=client)
+        raise HTTPException(403, "sign-up is closed")
+    if users_full(db):
+        event("auth.signup_refused", logging.WARNING, reason="user_cap", client=client)
+        raise HTTPException(403, "sign-up is full")
+    if mode == "approval" and (db.scalar(select(func.count()).select_from(User).where(User.status == "pending")) or 0) >= settings.MAX_PENDING:
+        event("auth.signup_refused", logging.WARNING, reason="pending_cap", client=client)
+        raise HTTPException(503, "too many accounts are waiting for approval, try again later")
+    throttle_signup(db, request)
+    for _ in range(5):
+        user = User(username=_google_username(identity.email), password_hash=None, google_sub=identity.sub, email=identity.email,
+                    role="user", status="active" if mode == "open" else "pending")
+        db.add(user)
+        try:
+            db.commit()
+        except IntegrityError:  # a double click made the same account, or the random suffix collided
+            db.rollback()
+            existing = db.scalar(select(User).where(User.google_sub == identity.sub))
+            if existing is not None:
+                return existing
+            continue
+        event("auth.signup", user_id=user.id, username=user.username, status=user.status, client=client, via="google")
+        return user
+    raise HTTPException(503, "please try again")
 
 
 def make_token(user: User) -> str:
