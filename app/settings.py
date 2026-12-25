@@ -65,14 +65,15 @@ def voyage_api_key() -> str:
     return key
 
 
-CANDIDATES = 30  # dense top-n handed to the reranker
+CANDIDATES = 30  # candidates handed to the reranker
+HYBRID_SEARCH = (os.environ.get("HYBRID_SEARCH") or "true").strip().lower() in {"1", "true", "yes"}  # BM25 + dense, fused by rank (RRF), then reranked
 TOP_K = 5  # chunks returned
 
 # storage
 RAW_DIR = DATA / "docs" / "raw"  # every ingested PDF is kept here: the source of truth
 MARKDOWN_DIR = DATA / "docs" / "processed"  # cleaned Docling markdown, one <pdf name>.md per document (read by the agent's tools)
 CHROMA_PATH = str(DATA / "chroma_db")  # absolute, so it doesn't depend on the working directory
-COLLECTION = "docs"
+COLLECTION = (os.environ.get("COLLECTION_PREFIX", "").strip() or "docs")  # set apart when two deployments share a Qdrant cluster
 
 # vector database: "chroma" (local folder, one writer) or "qdrant" (a server over plain REST/HTTP, see docs/designs/qdrant-implementation-plan.md)
 VECTOR_BACKEND = (os.environ.get("VECTOR_BACKEND") or "chroma").strip().lower()

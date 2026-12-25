@@ -1,0 +1,19 @@
+{
+  "rewrites": [
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/static/:file", "destination": "/:file" },
+    { "source": "/health", "destination": "https://api.invalid/health" },
+    { "source": "/ask", "destination": "https://api.invalid/ask" },
+    { "source": "/chat", "destination": "https://api.invalid/chat" },
+    { "source": "/models", "destination": "https://api.invalid/models" },
+    { "source": "/documents", "destination": "https://api.invalid/documents" },
+    { "source": "/threads", "destination": "https://api.invalid/threads" },
+    { "source": "/runs", "destination": "https://api.invalid/runs" },
+    { "source": "/feedback", "destination": "https://api.invalid/feedback" },
+    { "source": "/auth/:path*", "destination": "https://api.invalid/auth/:path*" },
+    { "source": "/admin/:path*", "destination": "https://api.invalid/admin/:path*" },
+    { "source": "/documents/:path*", "destination": "https://api.invalid/documents/:path*" },
+    { "source": "/threads/:path*", "destination": "https://api.invalid/threads/:path*" },
+    { "source": "/runs/:path*", "destination": "https://api.invalid/runs/:path*" }
+  ]
+}

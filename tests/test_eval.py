@@ -63,3 +63,29 @@ def test_a_failed_rerank_call_is_counted(monkeypatch):
     finally:
         logger.removeHandler(failures)
     assert failures.count == 1
+
+
+def _library(monkeypatch, tmp_path, library, rows):
+    import json
+    from types import SimpleNamespace
+
+    docs = [SimpleNamespace(page_content="alpha beta", metadata={"source": s, "doc_hash": "h", "chunk_index": 0}) for s in library]
+    monkeypatch.setattr(run, "get_vector_store", lambda owner=None: SimpleNamespace(scan=lambda with_text: docs))
+    qa = tmp_path / "qa.jsonl"
+    qa.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    monkeypatch.setattr(run, "QA", qa)
+    monkeypatch.setattr(run, "CONFIGS", {"dense": lambda q, owner: ["h:0"]})
+
+
+def test_questions_about_documents_not_in_the_library_are_skipped_and_named(monkeypatch, tmp_path, capsys):
+    rows = [{"q": "in", "source": "a.pdf", "answer_contains": ["alpha"]}, {"q": "out", "source": "gone.pdf", "answer_contains": ["alpha"]}]
+    _library(monkeypatch, tmp_path, ["a.pdf"], rows)
+    run.main(1)
+    out = capsys.readouterr().out
+    assert "1 questions" in out and "skipped 1" in out and "skipped sources: gone.pdf" in out
+
+
+def test_nothing_to_evaluate_when_no_gold_document_is_in_the_library(monkeypatch, tmp_path):
+    _library(monkeypatch, tmp_path, ["other.pdf"], [{"q": "out", "source": "gone.pdf", "answer_contains": ["alpha"]}])
+    with pytest.raises(SystemExit, match="none of the gold documents"):
+        run.main(1)
