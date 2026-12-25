@@ -41,6 +41,9 @@ Vercel serves the UI from `backend/static` and forwards API calls to Railway (`b
    - Upload a PDF near `MAX_UPLOAD_MB`. Vercel documents no body limit for forwarded requests.
    - Ask a long question. The answer should stream word by word. Vercel cuts a forwarded request at 120 seconds, and does not say whether that covers a stream that is still sending.
    - Sign in wrongly from two networks and check the audit log shows each real address. If it shows the same Vercel address for both, all users share one rate limit.
+   - Log out, then reload: you are logged out (`POST /auth/logout` returns 204 and the refresh cookie, `Path=/auth`, is cleared).
+   - Through the Vercel address, send a request with a made-up `X-Forwarded-For: 1.2.3.4` and check the audit log shows your real address, not `1.2.3.4`. If it shows the fake one, per-address lockout and rate limits can be dodged.
+   - Until step 2 is done every API call fails with a DNS error: `api.invalid` is a placeholder.
 
 The Railway domain stays public, so the address check below still applies to requests that skip Vercel.
 
