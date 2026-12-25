@@ -47,7 +47,7 @@ def tokens(db: Session, request: Request, response: Response, user: User, family
 def options(db: Session = Depends(get_db)) -> OptionsOut:
     mode = registration_mode()
     return OptionsOut(signup=mode != "off" and not users_full(db) and not google_enabled(), mode=mode,
-                      google_client_id=settings.GOOGLE_CLIENT_ID or None)  # with Google on, the password form is hidden
+                      google_client_id=settings.GOOGLE_CLIENT_ID or None)  # with Google on, password sign-up is hidden; password login stays
 
 
 @router.post("/login", response_model=TokenOut)

@@ -151,6 +151,9 @@ def evaluate(
 ) -> None:
     from app.vectorstore import get_vector_store
 
+    for what, given, allowed in (("config", configs, CONFIGS), ("scope", scopes, SCOPES)):
+        if unknown := [g for g in given if g not in allowed]:
+            raise SystemExit(f"unknown {what} {unknown}; choose from {list(allowed)}")
     counting_post()
     cache_query_embeddings()
     progress = progress or Path(settings.DATA) / "eval_progress.jsonl"  # one line per answered question: a crash resumes, not restarts
@@ -163,6 +166,8 @@ def evaluate(
     relevant = [{k for k, (text, src) in corpus.items() if src == r["source"] and all(run.norm(a) in text for a in r["answer_contains"])} for r in rows]
     kept = [(r, rel) for r, rel in zip(rows, relevant, strict=True) if rel][:limit]  # --limit: a smoke test before the full run
     print(f"{len(kept)} of {len(rows)} questions have a matching chunk | corpus: {len(corpus)} chunks")
+    if not kept:
+        raise SystemExit("no labelled chunk matched: check COLLECTION_PREFIX, DATA_DIR and that the papers were ingested for this owner")
 
     def ranked(name, q, source):
         if name == "dense":

@@ -48,13 +48,30 @@ Optional. Users sign in with their Google account and no password.
 4. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). It is public, not a secret. Put it in the Railway variable `GOOGLE_CLIENT_ID` and redeploy.
 
 ### How it behaves
-- The server verifies each token: signature, audience, issuer, expiry, verified email, and a one-time nonce.
+- The server verifies each token: signature, audience, issuer, expiry, verified email, and a signed nonce (valid 5 minutes, not single-use: someone who captures a token and its nonce can replay them until it expires).
 - Accounts are keyed on Google's user id, never on the email.
 - Google users are always plain users, never admin.
 - Password login stays for admins and existing users.
 - The first admin is still made with `python -m backend.create_user <name> --admin`.
 - Admins can disable an account with `python -m backend.manage_user <name> --disable`.
 - Once `MAX_USERS` accounts exist, new sign-ups are refused with "sign-up is full".
+
+## Vercel front end (optional)
+Vercel serves the UI from `backend/static` and forwards API calls to Railway (`backend/static/vercel.json`), so the browser sees one origin and the login cookie keeps working. **Not yet run on Vercel.**
+
+1. Deploy Railway first and copy its domain.
+2. In `vercel.json`, replace every `api.invalid` with that domain. Commit.
+3. Vercel: new project from the GitHub repo, **Root Directory** `backend/static`, framework preset **Other**, no build command.
+4. Check on the Vercel address:
+   - Log in, reload after 15 minutes: you stay logged in.
+   - Upload a PDF near `MAX_UPLOAD_MB`. Vercel documents no body limit for forwarded requests.
+   - Ask a long question. The answer should stream word by word. Vercel cuts a forwarded request at 120 seconds, and does not say whether that covers a stream that is still sending.
+   - Sign in wrongly from two networks and check the audit log shows each real address. If it shows the same Vercel address for both, all users share one rate limit.
+   - Log out, then reload: you are logged out (`POST /auth/logout` returns 204 and the refresh cookie, `Path=/auth`, is cleared).
+   - Through the Vercel address, send a request with a made-up `X-Forwarded-For: 1.2.3.4` and check the audit log shows your real address, not `1.2.3.4`. If it shows the fake one, per-address lockout and rate limits can be dodged.
+   - Until step 2 is done every API call fails with a DNS error: `api.invalid` is a placeholder.
+
+The Railway domain stays public, so the address check below still applies to requests that skip Vercel.
 
 ## After the first deploy
 - **Models:** the first start downloads about 1.5 GB for docling-rs in the background onto the volume. Uploads fail until the log shows `docling.rs models downloaded`; later deploys skip it.

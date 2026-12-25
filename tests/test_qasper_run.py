@@ -29,3 +29,26 @@ def test_progress_file_resumes_per_question(tmp_path):
     path = tmp_path / "p.jsonl"
     path.write_text(json.dumps({"scope": "library-wide", "config": "rerank", "i": 3, "rank": 2, "ms": 10.0, "fb": 0}) + "\n\n", encoding="utf-8")
     assert qasper_run.load_progress(path)[("library-wide", "rerank", 3)]["rank"] == 2 and qasper_run.load_progress(tmp_path / "none") == {}
+
+
+def test_an_unknown_config_or_scope_stops_the_run_before_any_work():
+    for kwargs in ({"configs": ("hyb-rerank",)}, {"scopes": ("paper",)}):
+        try:
+            qasper_run.evaluate(1, **kwargs)
+        except SystemExit as stop:
+            assert "choose from" in str(stop)
+        else:
+            raise AssertionError(f"{kwargs} was accepted")
+
+
+def test_a_blank_collection_prefix_falls_back_to_docs(monkeypatch):
+    import importlib
+
+    from app import settings
+
+    monkeypatch.setenv("COLLECTION_PREFIX", "   ")
+    try:
+        assert importlib.reload(settings).COLLECTION == "docs"
+    finally:
+        monkeypatch.delenv("COLLECTION_PREFIX")
+        importlib.reload(settings)
