@@ -17,6 +17,16 @@ class SignupRequest(BaseModel):
 class OptionsOut(BaseModel):
     signup: bool  # whether the login page should offer "Create account"
     mode: str = "open"  # "off" | "approval" | "open"
+    google_client_id: str | None = None  # set when the page should show the Google sign-in button
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=1, max_length=4096)  # the Google ID token (a JWT)
+    nonce: str = Field(min_length=1, max_length=200)  # from GET /auth/google/nonce
+
+
+class NonceOut(BaseModel):
+    nonce: str
 
 
 class TokenOut(BaseModel):

@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="auth">
+<div id="google-box" hidden>
+  <div id="google-btn"></div>
+  <div class="quiet" style="text-align:center;font-size:.85rem;margin:.75rem 0">or log in with a password</div>
+</div>
 <form id="form">
   <div class="eyebrow">DOCUMENT CHAT</div>
   <h1 id="heading">Welcome back.</h1>
@@ -34,11 +38,14 @@ function setMode(next) {
 }
 $("switch").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
 // offer sign-up only when the server has it switched on
-fetch("/auth/options").then((r) => r.json()).then((o) => { $("switch").hidden = !o.signup; }).catch(() => {});
+fetch("/auth/options").then((r) => r.json()).then((o) => {
+  $("switch").hidden = !o.signup;
+  if (o.google_client_id) startGoogle(o.google_client_id);
+}).catch(() => {});
 
-async function fail(res) {
+async function fail(res, google = false) {
   let detail = ""; try { detail = (await res.json()).detail; } catch {}
-  if (res.status === 401) return "Wrong username or password.";
+  if (res.status === 401) return google ? "Google sign-in failed. Please try again." : "Wrong username or password.";
   if (res.status === 429) return "Too many attempts. Please wait a few minutes and try again.";
   return typeof detail === "string" && detail ? detail.charAt(0).toUpperCase() + detail.slice(1) + "." : `Something went wrong (${res.status}).`;
 }
@@ -65,6 +72,40 @@ $("form").addEventListener("submit", async (e) => {
     $("go").disabled = false;
   }
 });
+
+// Google sign-in is optional: any failure leaves the box hidden and the password form working
+function startGoogle(clientId) {
+  fetch("/auth/google/nonce").then((r) => r.json()).then((n) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.defer = true;
+    s.onload = () => {
+      google.accounts.id.initialize({
+        client_id: clientId, nonce: n.nonce, callback: (resp) => onGoogle(resp, n.nonce),
+        ux_mode: "popup", auto_select: false,
+      });
+      google.accounts.id.renderButton($("google-btn"), { theme: "outline", size: "large", text: "continue_with", width: 280 });
+      $("google-box").hidden = false;
+    };
+    document.head.appendChild(s);
+  }).catch(() => {});
+}
+
+async function onGoogle(resp, nonce) {
+  $("err").textContent = "";
+  try {
+    const res = await fetch("/auth/google", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ credential: resp.credential, nonce }),
+    });
+    if (!res.ok) throw new Error(await fail(res, true));
+    if (res.status === 202) { $("err").textContent = "Account created. You can log in once an admin approves it."; return; }
+    const { username } = await res.json();
+    try { localStorage.removeItem("token"); localStorage.setItem("username", username); } catch {}
+    location.replace("/");
+  } catch (err) {
+    $("err").textContent = err.message + " If it keeps failing, reload the page.";
+  }
+}
 </script>
 </body>
 </html>

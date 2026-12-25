@@ -15,6 +15,8 @@ from backend.auth import (
     client_address,
     create_user,
     current_user,
+    find_or_create_google_user,
+    google_enabled,
     issue_refresh,
     login_failed,
     login_succeeded,
@@ -28,8 +30,9 @@ from backend.auth import (
     users_full,
 )
 from backend.db import get_db
+from backend.google import GoogleTokenError, GoogleUnavailable, make_nonce, verify_google_credential
 from backend.models import User
-from backend.schemas import LoginRequest, OptionsOut, QuotaOut, SignupRequest, TokenOut, UserOut
+from backend.schemas import GoogleLoginRequest, LoginRequest, NonceOut, OptionsOut, QuotaOut, SignupRequest, TokenOut, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -43,7 +46,8 @@ def tokens(db: Session, request: Request, response: Response, user: User, family
 @router.get("/options", response_model=OptionsOut)
 def options(db: Session = Depends(get_db)) -> OptionsOut:
     mode = registration_mode()
-    return OptionsOut(signup=mode != "off" and not users_full(db), mode=mode)
+    return OptionsOut(signup=mode != "off" and not users_full(db) and not google_enabled(), mode=mode,
+                      google_client_id=settings.GOOGLE_CLIENT_ID or None)  # with Google on, the password form is hidden
 
 
 @router.post("/login", response_model=TokenOut)
@@ -64,6 +68,8 @@ def login(req: LoginRequest, request: Request, response: Response, db: Session =
 
 @router.post("/signup", response_model=TokenOut, status_code=201, responses={202: {"description": "awaiting approval"}})
 def signup(req: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenOut | JSONResponse:
+    if google_enabled():
+        raise HTTPException(403, "use Google sign-in")
     throttle_signup(db, request)
     mode = registration_mode()
     if mode == "off":
@@ -88,6 +94,36 @@ def signup(req: SignupRequest, request: Request, response: Response, db: Session
     if user.status == "pending":  # no token until an admin approves
         return JSONResponse({"detail": "account created; it can log in once an admin approves it"}, status_code=202)
     return tokens(db, request, response, user)  # logged in straight away
+
+
+@router.get("/google/nonce", response_model=NonceOut)
+def google_nonce() -> NonceOut:
+    if not google_enabled():
+        raise HTTPException(404, "Google sign-in is not enabled")
+    return NonceOut(nonce=make_nonce())
+
+
+@router.post("/google", response_model=TokenOut, responses={202: {"description": "awaiting approval"}})
+def google_login(req: GoogleLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenOut | JSONResponse:
+    if not google_enabled():
+        raise HTTPException(404, "Google sign-in is not enabled")
+    client = client_address(request)
+    try:
+        identity = verify_google_credential(req.credential, req.nonce)
+    except GoogleUnavailable:
+        event("auth.google_refused", logging.WARNING, reason="keys_unavailable", client=client)
+        raise HTTPException(503, "Google sign-in is temporarily unavailable") from None
+    except GoogleTokenError as e:
+        event("auth.google_refused", logging.WARNING, reason=e.reason, client=client)  # one generic message out, the reason only in the log
+        raise HTTPException(401, "Google sign-in failed") from None
+    user = find_or_create_google_user(db, identity, request)
+    if user.status == "pending":
+        return JSONResponse({"detail": "account created; it can log in once an admin approves it"}, status_code=202)
+    if user.status != "active":
+        event("auth.login_refused", logging.WARNING, user_id=user.id, username=user.username, reason=user.status, client=client)
+        raise HTTPException(403, "your account is disabled")
+    event("auth.google_login_ok", user_id=user.id, username=user.username, client=client)
+    return tokens(db, request, response, user)
 
 
 @router.post("/refresh", response_model=TokenOut)

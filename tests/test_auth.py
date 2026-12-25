@@ -101,9 +101,9 @@ def signup_page(logged_out):
 
 
 def test_signup_can_be_switched_off(logged_out, monkeypatch):
-    assert client.get("/auth/options").json() == {"signup": True, "mode": "open"}
+    assert client.get("/auth/options").json() == {"signup": True, "mode": "open", "google_client_id": None}
     monkeypatch.setenv("SIGNUP_CLOSED", "true")
-    assert client.get("/auth/options").json() == {"signup": False, "mode": "off"}
+    assert client.get("/auth/options").json() == {"signup": False, "mode": "off", "google_client_id": None}
     assert signup().status_code == 403
 
 
