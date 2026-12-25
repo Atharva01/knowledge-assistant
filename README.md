@@ -136,7 +136,7 @@ Retrieval quality is measured on [QASPER](https://allenai.org/data/qasper) (Dasi
 - **Labels:** a chunk counts as correct when at least half of the 4-word runs of a QASPER evidence paragraph appear in it and it holds the answer text. The sampler and labeller are [eval/qasper.py](eval/qasper.py) and make no model calls. 17 of the 149 labels overlap less than 75% and have not been reviewed by hand.
 - **Models:** all NVIDIA NIM free endpoints (`nemotron-3.5-embed-1b`, 2048 dims; `nemotron-3.5-rerank-8b`), chosen so the whole run cost nothing, except the two library-wide reranked rows (†, see below). Production uses Voyage, so absolute numbers will differ.
 - **Metrics:** recall@k (is a correct chunk in the top k?), MRR, and latency of the retrieval call alone (no LLM). The pool is 30 candidates and the reranker keeps the top 5.
-- **Configs:** `dense` (vector only), `bm25` (keyword only), `hybrid` (vector + BM25, rank fusion), `rerank` (dense, then reranker; what production runs) and `hyb+rerank`.
+- **Configs:** `dense` (vector only), `bm25` (keyword only), `hybrid` (vector + BM25, rank fusion), `rerank` (dense, then reranker) and `hyb+rerank` (what production runs: `HYBRID_SEARCH` is on by default).
 
 **Results, searching inside the question's own paper** (149 questions; no reranker fallbacks)
 
@@ -170,7 +170,7 @@ Retrieval quality is measured on [QASPER](https://allenai.org/data/qasper) (Dasi
 
 **Limits.** These are retrieval results only; answer quality (groundedness, citations) is not measured, so there is still no judge model and no threshold. One reranker, one embedding model and 149 questions: differences of two or three points (for example hybrid against dense) are noise. Labels come from overlap with QASPER's evidence paragraphs and can miss other chunks that also answer the question. The latency figures are from a PC calling NVIDIA's free tier, not from the deployment. The two library-wide reranked rows use a different embedding model and reranker from the rest of the table (see †), because NVIDIA's hosted endpoints went into a `DEGRADED` state mid-run; the ones inside a paper were measured before that.
 
-**Rerank failures are counted, not hidden.** NVIDIA's free reranker screens requests for unsafe content and rejects a whole batch (HTTP 422) when one passage trips it. The production code keeps the dense order when a rerank call fails, so unnoticed this looks like a worse reranker. The eval runner splits a rejected batch until the one passage is alone and puts it last, and reports `fallbacks=` per row (0 in every row above). Voyage has no such screen.
+**Rerank failures are counted, not hidden.** NVIDIA's free reranker screens requests for unsafe content and rejects a whole batch (HTTP 422) when one passage trips it. The production code keeps the order it had (the fused order with hybrid search on, otherwise the dense order) when a rerank call fails, so unnoticed this looks like a worse reranker. The eval runner splits a rejected batch until the one passage is alone and puts it last, and reports `fallbacks=` per row (0 in every row above). Voyage has no such screen.
 
 **Reproduce**
 
