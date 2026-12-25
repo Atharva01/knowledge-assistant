@@ -12,6 +12,7 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 
 from app import settings
 from app.embeddings import get_embeddings
+from app.lexical import BM25
 
 
 def collection_name(owner: int | None) -> str:
@@ -66,12 +67,23 @@ class VectorStore(ABC):
         """Release file handles (matters on Windows, and for tests that delete the folder). Nothing to do unless a backend overrides it."""
         return None
 
+    _lex: tuple[int, BM25] | None = None  # (chunk count, index): built by the first keyword search, dropped by every write
+
+    def keyword_search(self, query: str, k: int, source: str | None = None) -> list[tuple[Document, float]]:
+        """The k best BM25 matches, best first. The index lives in memory and is rebuilt when a write drops it or the chunk count changed
+        (a write by another process); a library of papers is thousands of chunks, so a rebuild takes milliseconds."""
+        n = self.count()
+        if self._lex is None or self._lex[0] != n:
+            self._lex = (n, BM25(self.scan(with_text=True)))
+        return self._lex[1].search(query, k, source)
+
 
 class ChromaStore(VectorStore):
     def __init__(self, chroma: Chroma):
         self._chroma = chroma
 
     def add(self, chunks: list[Document]) -> None:
+        self._lex = None
         self._chroma.add_documents(chunks, ids=_check_ids(chunks))
 
     def search(self, query: str, k: int, source: str | None = None) -> list[tuple[Document, float]]:
@@ -88,9 +100,11 @@ class ChromaStore(VectorStore):
         return len(self._chroma.get(include=[])["ids"])
 
     def delete(self, doc_hash: str) -> None:
+        self._lex = None
         self._chroma.delete(where={"doc_hash": doc_hash})
 
     def delete_ids(self, ids: list[str]) -> None:
+        self._lex = None
         self._chroma.delete(ids=ids)
 
     def ping(self) -> None:
@@ -171,6 +185,7 @@ class QdrantStore(VectorStore):
         ids = _check_ids(chunks)
         if not chunks:
             return
+        self._lex = None
         self._ensure(len(vectors[0]))
         points = [
             models.PointStruct(id=_point_id(i), vector=v, payload={**c.metadata, _TEXT: c.page_content, _CHUNK_ID: i})
@@ -201,10 +216,12 @@ class QdrantStore(VectorStore):
         return self._client.count(self._name, exact=True).count if self._exists() else 0
 
     def delete(self, doc_hash: str) -> None:
+        self._lex = None
         if self._exists():
             self._client.delete(self._name, points_selector=models.FilterSelector(filter=self._filter(doc_hash=doc_hash)))  # pyright: ignore[reportArgumentType]  # the filter is not None here
 
     def delete_ids(self, ids: list[str]) -> None:
+        self._lex = None
         if self._exists():
             self._client.delete(self._name, points_selector=models.PointIdsList(points=[_point_id(i) for i in ids]))  # pyright: ignore[reportArgumentType]  # str ids are valid
 
