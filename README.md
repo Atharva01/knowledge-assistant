@@ -131,4 +131,4 @@ Pick each one in `.env`.
 
 ## 👤 Author
 
-Built by **Atharva Dharmadhikari** · [GitHub](https://github.com/Atharva01)
+Built by **Atharva Dharmadhikari** · [GitHub](https://github.com/Atharva01) · [atharva.ad@outlook.com](mailto:atharva.ad@outlook.com)
