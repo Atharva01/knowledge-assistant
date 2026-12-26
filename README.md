@@ -17,6 +17,8 @@ Every user has a private library, and a tool-using agent reads across papers.
 
 ![System architecture](docs/assets/system-architecture.png)
 
+[Detailed diagram](docs/assets/system-architecture-detailed.png), with the volume, the ingest and question paths and every connection.
+
 | Part | What it does |
 |---|---|
 | **Ingest** | [docling.rs](https://pypi.org/project/docling-rs/) turns a PDF into markdown. About 5x faster per page and 11x faster cold start than Docling (7 PDFs, measured on a local Windows PC). |
