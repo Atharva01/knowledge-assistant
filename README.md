@@ -17,7 +17,7 @@ Every user has a private library, and a tool-using agent reads across papers.
 
 ![System architecture](docs/assets/system-architecture.png)
 
-[Detailed diagram](docs/assets/system-architecture-detailed.png), with the volume, the ingest and question paths and every connection.
+[Detailed diagram](docs/assets/system-architecture-detailed.png), with a label on every connection.
 
 | Part | What it does |
 |---|---|
