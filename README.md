@@ -34,13 +34,19 @@ Every user has a private library, and a tool-using agent reads across papers.
 | **Observability** | Every agent run is saved with its steps and citation checks. Optional Phoenix traces, JSON logs and Prometheus metrics. |
 | **Deploy** | Docker image on Railway, invite-only and still under testing. Terraform for a single AWS server is written but has never been applied. |
 
-![How a question is answered](docs/assets/rag-pipeline.png)
+The agent answers a question like this:
+
+![The agent loop](docs/assets/agent-loop.png)
+
+[Detailed diagram](docs/assets/agent-loop-detailed.png), with the tool names and limits.
 
 ## Results
 
 Retrieval on [QASPER](https://allenai.org/data/qasper): 40 papers, 149 questions, recall of the right chunk in the top 5.
 
 ![Recall@5 by configuration](docs/assets/recall-by-config.png)
+
+![What each retrieval stage adds (recall@5, within one paper)](docs/assets/rag-pipeline.png)
 
 - **The reranker helps.** Inside a paper, recall@5 goes from 0.65 to 0.77.
 - **Hybrid search matches dense search within noise** (0.67 against 0.65). It stays on for exact terms such as codes and dataset names.
