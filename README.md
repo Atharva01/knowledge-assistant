@@ -30,7 +30,7 @@ Every user has a private library, and a tool-using agent reads across papers.
 | **Auth and limits** | JWT login with a rotating refresh cookie, per-user daily quotas, per-address rate limits, and sign-up modes `open`, `approval` or `off`. Optional Google sign-in, off by default. |
 | **Storage** | SQLite with Alembic migrations for users, threads, documents and runs. |
 | **Observability** | Every agent run is saved with its steps and citation checks. Optional Phoenix traces, JSON logs and Prometheus metrics. |
-| **Deploy** | Docker image on Railway. Terraform for a single AWS server is written but has never been applied. |
+| **Deploy** | Docker image on Railway, invite-only and still under testing. Terraform for a single AWS server is written but has never been applied. |
 
 ![How a question is answered](docs/assets/rag-pipeline.png)
 
