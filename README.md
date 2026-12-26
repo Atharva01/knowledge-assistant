@@ -59,9 +59,13 @@ Every user gets a private library, and a tool-using agent reads across papers to
 
 Evaluated on [QASPER](https://allenai.org/data/qasper): **40 papers, 149 questions** — measuring recall of the right chunk in the top 5 (`recall@5`).
 
-| Recall@5 by configuration | Contribution of each retrieval stage (single paper) |
-| :---: | :---: |
-| ![Recall@5 by configuration](docs/assets/recall-by-config.png) | ![What each retrieval stage adds (recall@5, within one paper)](docs/assets/rag-pipeline.png) |
+**Recall@5 by configuration**
+
+![Recall@5 by configuration](docs/assets/recall-by-config.png)
+
+**What each retrieval stage adds** (single paper)
+
+![What each retrieval stage adds (recall@5, within one paper)](docs/assets/rag-pipeline.png)
 
 - **Reranking makes a big difference** — Within a single paper, `recall@5` jumps from **0.65 → 0.77**.
 - **Hybrid search matches dense within noise** — **0.67 vs. 0.65**; kept enabled to catch exact matches like codes and dataset names.
