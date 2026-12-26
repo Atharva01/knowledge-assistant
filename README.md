@@ -38,8 +38,6 @@ The agent answers a question like this:
 
 ![The agent loop](docs/assets/agent-loop.png)
 
-[Detailed diagram](docs/assets/agent-loop-detailed.png), with the tool names and limits.
-
 ## Results
 
 Retrieval on [QASPER](https://allenai.org/data/qasper): 40 papers, 149 questions, recall of the right chunk in the top 5.
