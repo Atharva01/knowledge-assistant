@@ -6,7 +6,7 @@
 
 Every user gets a private library, and a tool-using agent reads across papers to synthesize grounded answers.
 
-![Python](https://img.shields.io/badge/Python-uv-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/Agent-LangGraph-1C3C3C) ![Vector DB](https://img.shields.io/badge/Vectors-Qdrant%20%7C%20Chroma-DC244C) ![Docker](https://img.shields.io/badge/Deploy-Docker%20%7C%20Railway-2496ED?logo=docker&logoColor=white)
+[![Python](https://img.shields.io/badge/Python-uv-3776AB?logo=python&logoColor=white)](https://docs.astral.sh/uv/) [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/) [![LangGraph](https://img.shields.io/badge/Agent-LangGraph-1C3C3C)](https://langchain-ai.github.io/langgraph/) [![Vector DB](https://img.shields.io/badge/Vectors-Qdrant%20%7C%20Chroma-DC244C)](https://qdrant.tech/) [![Docker](https://img.shields.io/badge/Deploy-Docker%20%7C%20Railway-2496ED?logo=docker&logoColor=white)](docs/deploy-railway.md)
 
 [Features](#-what-it-does) · [Architecture](#-architecture) · [Results](#-results) · [Quick Start](#-quick-start) · [Providers](#-providers) · [Docs](#-docs)
 
