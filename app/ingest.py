@@ -87,7 +87,8 @@ def convert(path: Path, progress=None) -> str:
 
 
 def chunk(md: str) -> list[Document]:
-    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged into the previous. CHUNKER picks the implementation; the output is the same."""
+    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged (a bare heading into the next one, the rest into the previous),
+    table column names repeated on cut tables. CHUNKER picks the implementation; the output is the same."""
     return _chunk_rust(md) if settings.CHUNKER == "rust" else _chunk_python(md)
 
 
@@ -145,15 +146,37 @@ def repeat_table_headers(chunks: list[Document]) -> None:
         open_ = True
 
 
+def is_heading_only(text: str) -> bool:
+    """Only heading lines: a section with a title and no text of its own (Docling gives '## 4 Analysis' then '## 4.1 ...' straight after)."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    return bool(lines) and all(re.match(r"#{1,6}( |$)", x) for x in lines)
+
+
 def _chunk_python(md: str) -> list[Document]:
-    chunks =[c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
+    chunks = [c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
     merged: list[Document] = []
-    for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
+
+    def add(c: Document) -> None:
         if (merged and len(c.page_content) < settings.MIN_CHUNK
                 and len(merged[-1].page_content) + len(c.page_content) + 2 <= settings.CHUNK_SIZE):
             merged[-1].page_content += "\n\n" + c.page_content  # ponytail: ignores heading boundaries; previous chunk's headings win
         else:
             merged.append(c)
+
+    title: Document | None = None  # a heading-only chunk waits here for the text it titles
+    for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
+        if title is not None:
+            if len(title.page_content) + len(c.page_content) + 2 <= settings.CHUNK_SIZE:
+                c.page_content = title.page_content + "\n\n" + c.page_content  # a title belongs to the text after it, not to the table before it
+            else:
+                add(title)
+            title = None
+        if len(c.page_content) < settings.MIN_CHUNK and is_heading_only(c.page_content):
+            title = c
+        else:
+            add(c)
+    if title is not None:
+        add(title)
     repeat_table_headers(merged)
     return merged
 

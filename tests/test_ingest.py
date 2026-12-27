@@ -67,6 +67,13 @@ def test_separator_row_copied_by_the_overlap_does_not_hide_the_column_names():
     assert b.page_content == "| H |\n|---|\n| a |\n| b |"
 
 
+def test_heading_with_no_text_goes_with_the_next_section_not_the_table_before():
+    body = "word " * 100
+    c0, c1 = ingest.chunk(f"## A\n\n{table(5)}\n\n{body}\n\n## Empty\n\n## Next\n\n{body}")
+    assert "## Empty" not in c0.page_content and c1.page_content.startswith("## Empty")
+    assert c1.metadata == {"h2": "Next"}
+
+
 def test_short_table_stays_whole_and_text_is_left_alone():
     md = "## Results\n\n" + table(5) + "\n\nAfter the table, a plain paragraph."
     [c] = ingest.chunk(md)

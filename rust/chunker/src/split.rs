@@ -1,7 +1,7 @@
 //! Port of what app/ingest.py `chunk()` does with langchain_text_splitters:
 //!   1. MarkdownHeaderTextSplitter(#, ##, ###; strip_headers=False)   -> `header_sections`
 //!   2. RecursiveCharacterTextSplitter(separators "\n\n", "\n", " ", ""; keep_separator=True) -> `split_text`
-//!   3. the orphan merge (a chunk under MIN_CHUNK is glued to the previous one) -> `chunk`
+//!   3. the orphan merge (a chunk under MIN_CHUNK is glued to the previous one, a heading with no text to the next one) -> `chunk`
 //!   4. the column names of a table cut across chunks are repeated on top of each later piece -> `repeat_table_headers`
 //! The output must equal the Python one chunk for chunk (tests/test_chunker_rust.py checks that), so quirks are kept on purpose and marked "quirk".
 
@@ -244,27 +244,56 @@ fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
 
 // ---- step 3: the whole chunker -------------------------------------------------------------------------------------------------------------
 
+/// Only heading lines: a section with a title and no text of its own. Same as is_heading_only in app/ingest.py.
+fn is_heading_only(text: &str) -> bool {
+    let mut lines = text.split('\n').map(strip).filter(|l| !l.is_empty()).peekable();
+    lines.peek().is_some()
+        && lines.all(|l| {
+            let n = l.chars().take_while(|&c| c == '#').count();
+            (1..=6).contains(&n) && (l.chars().count() == n || l.chars().nth(n) == Some(' '))
+        })
+}
+
+/// Add a chunk; a tiny one (run-in label, stray line) loses its context, so it is glued to the previous one when that fits.
+fn add(merged: &mut Vec<(Chunk, usize)>, text: String, headings: Headings, size: usize, min_chunk: usize) {
+    let n = len(&text);
+    if n < min_chunk {
+        if let Some((last, last_n)) = merged.last_mut() {
+            if *last_n + n + 2 <= size {
+                last.text.push_str("\n\n"); // quirk: ignores heading boundaries, the previous chunk's headings win
+                last.text.push_str(&text);
+                *last_n += n + 2;
+                return;
+            }
+        }
+    }
+    merged.push((Chunk { text, headings }, n));
+}
+
 pub fn chunk(md: &str, size: usize, overlap: usize, min_chunk: usize) -> Vec<Chunk> {
     let mut merged: Vec<(Chunk, usize)> = Vec::new(); // each chunk with its length in characters
+    let mut title: Option<(String, Headings)> = None; // a heading-only chunk waits here for the text it titles
     for (section, headings) in header_sections(md) {
-        for text in split_text(&section, &SEPARATORS, size, overlap) {
+        for mut text in split_text(&section, &SEPARATORS, size, overlap) {
             if strip(&text).is_empty() {
                 continue;
             }
-            let n = len(&text);
-            if n < min_chunk {
-                // orphan: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
-                if let Some((last, last_n)) = merged.last_mut() {
-                    if *last_n + n + 2 <= size {
-                        last.text.push_str("\n\n"); // quirk: ignores heading boundaries, the previous chunk's headings win
-                        last.text.push_str(&text);
-                        *last_n += n + 2;
-                        continue;
-                    }
+            if let Some((t, t_headings)) = title.take() {
+                if len(&t) + len(&text) + 2 <= size {
+                    text = format!("{t}\n\n{text}"); // a title belongs to the text after it, not to the table before it
+                } else {
+                    add(&mut merged, t, t_headings, size, min_chunk);
                 }
             }
-            merged.push((Chunk { text, headings: headings.clone() }, n));
+            if len(&text) < min_chunk && is_heading_only(&text) {
+                title = Some((text, headings.clone()));
+            } else {
+                add(&mut merged, text, headings.clone(), size, min_chunk);
+            }
         }
+    }
+    if let Some((t, t_headings)) = title {
+        add(&mut merged, t, t_headings, size, min_chunk);
     }
     let mut chunks: Vec<Chunk> = merged.into_iter().map(|(c, _)| c).collect();
     repeat_table_headers(&mut chunks, size);
@@ -330,6 +359,15 @@ mod tests {
         ];
         repeat_table_headers(&mut c, 1500);
         assert_eq!(c[1].text, "| H |\n|---|\n| a |\n| b |");
+    }
+
+    #[test]
+    fn a_heading_with_no_text_goes_with_the_next_section_not_the_previous() {
+        let body = "word ".repeat(100);
+        let c = texts(&format!("## A\n\n{body}\n\n## Empty\n\n## Next\n\n{body}"), 1500, 150, 350);
+        assert_eq!(c.len(), 2);
+        assert!(!c[0].contains("## Empty") && c[1].starts_with("## Empty"));
+        assert!(is_heading_only("## A  \n# B") && !is_heading_only("## A\ntext") && !is_heading_only("#tag") && !is_heading_only("####### x") && !is_heading_only(""));
     }
 
     #[test]
