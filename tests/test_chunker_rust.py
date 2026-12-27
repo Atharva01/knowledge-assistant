@@ -20,7 +20,7 @@ ODD = [" ", "​", "\t", "\x1c", "\r", " ", "﻿", "  "]
 
 
 def fragment(rng: random.Random) -> str:
-    kind = rng.randrange(12)
+    kind = rng.randrange(14)
     words = " ".join(rng.choice(WORDS) for _ in range(rng.choice([1, 3, 12, 40, 250])))
     if kind == 0:
         return "#" * rng.randint(1, 4) + rng.choice([" ", "", "  "]) + words[:30]  # "#", "#x", "#### deep": some are not headings
@@ -37,6 +37,9 @@ def fragment(rng: random.Random) -> str:
         return "\n" * rng.randint(1, 4)
     if kind == 6:
         return "- " + words + "\n- " + words
+    if kind in (12, 13):  # a table, long enough to be cut; kind 13 has no separator row
+        sep = ["|---|---|"] if kind == 12 else []
+        return "\n".join(["| name | value |", *sep, *(f"| {words[:8]} | {i} |" for i in range(rng.choice([2, 12, 60])))])
     return words
 
 

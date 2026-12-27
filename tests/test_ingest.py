@@ -37,6 +37,36 @@ def test_clean_markdown_strips_docling_placeholders_and_unescapes_underscores():
     assert "check_availability and eleven_turbo_v2_5" in out
 
 
+def test_clean_markdown_squeezes_table_padding():
+    md = "| Model         | MAP   |\n|---------------|-------|\n| NBOW          | 0.71  |\n\nplain  text  keeps  its  spaces"
+    assert ingest.clean_markdown(md) == "| Model | MAP |\n|---|---|\n| NBOW | 0.71 |\n\nplain  text  keeps  its  spaces"
+
+
+def table(rows: int) -> str:
+    return "| Model | MAP |\n|---|---|\n" + "\n".join(f"| model{i:03d} | 0.{i:03d} |" for i in range(rows))
+
+
+def test_cut_table_gets_its_column_names_on_every_piece():
+    pieces = ingest.chunk("## Results\n\n" + table(200))
+    assert len(pieces) > 2
+    assert all(c.page_content.startswith("| Model | MAP |\n|---|---|") for c in pieces[1:])  # the first piece starts with the heading
+    rows = [r for c in pieces for r in c.page_content.split("\n") if r.startswith("| model")]
+    assert rows[0] == "| model000 | 0.000 |" and rows[-1] == "| model199 | 0.199 |"  # no row lost; overlap may repeat some
+
+
+def test_cut_table_whose_separator_row_is_in_the_second_piece():
+    intro = "word " * 290  # the first table row lands at the end of the first chunk, the separator in the next
+    pieces = ingest.chunk("## Results\n\n" + intro + "\n" + table(120))
+    assert len(pieces) > 2
+    assert all("| Model | MAP |\n|---|---|" in c.page_content for c in pieces[1:])
+
+
+def test_short_table_stays_whole_and_text_is_left_alone():
+    md = "## Results\n\n" + table(5) + "\n\nAfter the table, a plain paragraph."
+    [c] = ingest.chunk(md)
+    assert c.page_content.count("| Model | MAP |") == 1
+
+
 def test_chunk_splits_by_heading():
     pad = "word " * 80  # sections above MIN_CHUNK, so they are not merged
     md = f"# Title\n\nintro {pad}\n\n## Methods\n\nbody {pad}\n\n## References\n\n[1] {pad}"

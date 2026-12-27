@@ -2,6 +2,7 @@
 //!   1. MarkdownHeaderTextSplitter(#, ##, ###; strip_headers=False)   -> `header_sections`
 //!   2. RecursiveCharacterTextSplitter(separators "\n\n", "\n", " ", ""; keep_separator=True) -> `split_text`
 //!   3. the orphan merge (a chunk under MIN_CHUNK is glued to the previous one) -> `chunk`
+//!   4. the column names of a table cut across chunks are repeated on top of each later piece -> `repeat_table_headers`
 //! The output must equal the Python one chunk for chunk (tests/test_chunker_rust.py checks that), so quirks are kept on purpose and marked "quirk".
 
 use std::collections::VecDeque;
@@ -190,6 +191,54 @@ fn split_text(text: &str, separators: &[&str], size: usize, overlap: usize) -> V
     out
 }
 
+// ---- step 4: column names on every piece of a cut table ------------------------------------------------------------------------------------
+
+fn is_table_row(line: &str) -> bool {
+    strip(line).starts_with('|')
+}
+
+/// The `|---|---|` row under a table's column names.
+fn is_separator_row(line: &str) -> bool {
+    let s = strip(line);
+    s.chars().count() > 1 && s.starts_with('|') && s.ends_with('|') && s.contains('-') && s.chars().all(|c| "|-: \t".contains(c))
+}
+
+/// Same as repeat_table_headers in app/ingest.py. A chunk may grow past `size` by the header; a header over half of `size` is not repeated.
+fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
+    let mut head: Vec<String> = Vec::new(); // the open table's rows, from its first row down to and including the separator
+    let (mut open, mut sep_seen) = (false, false);
+    for c in chunks.iter_mut() {
+        let lines: Vec<String> = c.text.split('\n').map(str::to_string).collect();
+        let lead = lines.iter().take_while(|l| is_table_row(l)).count();
+        let has_sep = lines[..lead].iter().any(|l| is_separator_row(l));
+        if open && lead > 0 && sep_seen != has_sep && 2 * len(&head.join("\n")) <= size {
+            c.text = format!("{}\n{}", head.join("\n"), c.text);
+        }
+        let start = lines.len() - lines.iter().rev().take_while(|l| is_table_row(l)).count();
+        if start == lines.len() {
+            // the chunk does not end inside a table
+            (open, sep_seen) = (false, false);
+            head.clear();
+            continue;
+        }
+        let run = &lines[start..];
+        let sep_at = run.iter().position(|l| is_separator_row(l));
+        let upto = sep_at.map_or(run.len(), |i| i + 1);
+        if open && start == 0 && !(sep_seen && sep_at.is_some()) {
+            // the same table goes on
+            if !sep_seen {
+                head.extend_from_slice(&run[..upto]);
+                sep_seen = sep_at.is_some();
+            }
+        } else {
+            // a new table starts here
+            head = run[..upto].to_vec();
+            sep_seen = sep_at.is_some();
+        }
+        open = true;
+    }
+}
+
 // ---- step 3: the whole chunker -------------------------------------------------------------------------------------------------------------
 
 pub fn chunk(md: &str, size: usize, overlap: usize, min_chunk: usize) -> Vec<Chunk> {
@@ -214,7 +263,9 @@ pub fn chunk(md: &str, size: usize, overlap: usize, min_chunk: usize) -> Vec<Chu
             merged.push((Chunk { text, headings: headings.clone() }, n));
         }
     }
-    merged.into_iter().map(|(c, _)| c).collect()
+    let mut chunks: Vec<Chunk> = merged.into_iter().map(|(c, _)| c).collect();
+    repeat_table_headers(&mut chunks, size);
+    chunks
 }
 
 #[cfg(test)]
@@ -255,6 +306,23 @@ mod tests {
         assert!(is_space('\u{1c}') && !is_printable('\u{a0}') && !is_printable('\u{200b}') && is_printable('é'));
         let c = texts("```\n  indented\n\n  code\n```", 1500, 150, 0);
         assert_eq!(c, ["```\nindented\n\ncode\n```"]);
+    }
+
+    #[test]
+    fn a_cut_table_repeats_its_column_names_on_every_piece() {
+        let rows: Vec<String> = (0..200).map(|i| format!("| model{i:03} | 0.{i:03} |")).collect();
+        let c = texts(&format!("## Results\n\n| Model | MAP |\n|---|---|\n{}", rows.join("\n")), 1500, 150, 350);
+        assert!(c.len() > 2);
+        assert!(c[1..].iter().all(|t| t.starts_with("| Model | MAP |\n|---|---|")));
+        let short = texts("## R\n\n| Model | MAP |\n|---|---|\n| a | 1 |", 1500, 150, 350);
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].matches("| Model | MAP |").count(), 1);
+    }
+
+    #[test]
+    fn separator_rows_are_told_from_empty_rows() {
+        assert!(is_separator_row("|---|:--:|") && is_separator_row("  | - | - |  "));
+        assert!(!is_separator_row("| | |") && !is_separator_row("|") && !is_separator_row("| a-b |"));
     }
 
     #[test]

@@ -51,8 +51,14 @@ def markdown_path(source: str, owner: int | None = None) -> Path:
     return settings.MARKDOWN_DIR / owner_subdir(owner) / f"{Path(source).stem}.md"
 
 
+def _squeeze_row(m: re.Match) -> str:
+    row = re.sub(r"[ \t]{2,}", " ", m.group(0)).rstrip()
+    return re.sub(r"-{3,}", "---", row) if is_separator_row(row) else row
+
+
 def clean_markdown(md: str) -> str:
     md = re.sub(r"<!--.*?-->", "", md, flags=re.S)  # Docling placeholders: images, undecoded formulas
+    md = re.sub(r"^[ \t]*\|.*$", _squeeze_row, md, flags=re.M)  # Docling pads table cells to the column width: blanks were two thirds of a table
     return md.replace("\\_", "_")  # markdown export escapes underscores: eleven\_turbo\_v2\_5 -> eleven_turbo_v2_5
 
 
@@ -96,6 +102,46 @@ def _chunk_rust(md: str) -> list[Document]:
     ]
 
 
+def is_table_row(line: str) -> bool:
+    return line.strip().startswith("|")
+
+
+def is_separator_row(line: str) -> bool:
+    """The `|---|---|` row under a table's column names."""
+    s = line.strip()
+    return len(s) > 1 and s[0] == s[-1] == "|" and "-" in s and not set(s) - set("|-: \t")
+
+
+def repeat_table_headers(chunks: list[Document]) -> None:
+    """A table cut across chunks leaves its later pieces as bare rows of numbers. Put the column names (the table's rows down to the
+    `|---|` row) on top of each piece. rust/chunker/src/split.rs does the same: the two must give the same chunks."""
+    head: list[str] = []  # the open table's rows, from its first row down to and including the separator
+    open_, sep_seen = False, False
+    for c in chunks:
+        lines = c.page_content.split("\n")
+        lead = 0
+        while lead < len(lines) and is_table_row(lines[lead]):
+            lead += 1
+        has_sep = any(is_separator_row(x) for x in lines[:lead])
+        if open_ and lead and sep_seen != has_sep and 2 * len("\n".join(head)) <= settings.CHUNK_SIZE:  # ponytail: header may push a chunk past CHUNK_SIZE
+            c.page_content = "\n".join(head) + "\n" + c.page_content
+        start = len(lines)
+        while start and is_table_row(lines[start - 1]):
+            start -= 1
+        if start == len(lines):  # the chunk does not end inside a table
+            head, open_, sep_seen = [], False, False
+            continue
+        run = lines[start:]
+        sep_at = next((i for i, x in enumerate(run) if is_separator_row(x)), None)
+        if open_ and start == 0 and not (sep_seen and sep_at is not None):  # the same table goes on
+            if not sep_seen:
+                head += run if sep_at is None else run[: sep_at + 1]
+                sep_seen = sep_at is not None
+        else:  # a new table starts here
+            head, sep_seen = (run if sep_at is None else run[: sep_at + 1]), sep_at is not None
+        open_ = True
+
+
 def _chunk_python(md: str) -> list[Document]:
     chunks =[c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
     merged: list[Document] = []
@@ -105,6 +151,7 @@ def _chunk_python(md: str) -> list[Document]:
             merged[-1].page_content += "\n\n" + c.page_content  # ponytail: ignores heading boundaries; previous chunk's headings win
         else:
             merged.append(c)
+    repeat_table_headers(merged)
     return merged
 
 
