@@ -113,12 +113,16 @@ def is_separator_row(line: str) -> bool:
     return len(s) > 1 and s[0] == s[-1] == "|" and "-" in s and not set(s) - set("|-: \t")
 
 
-def repeat_table_headers(chunks: list[Document]) -> None:
+def repeat_table_headers(chunks: list[Document]) -> list[Document]:
     """A table cut across chunks leaves its later pieces as bare rows of numbers. Put the column names (the table's rows down to the
-    `|---|` row) on top of each piece. rust/chunker/src/split.rs does the same: the two must give the same chunks."""
+    `|---|` row) on top of each piece. A piece that would pass CHUNK_SIZE with them is cut at a line and the rest starts a new chunk.
+    rust/chunker/src/split.rs does the same: the two must give the same chunks."""
+    out: list[Document] = []
+    todo = chunks[::-1]  # a stack: the rest of a cut chunk goes back on top
     head: list[str] = []  # the open table's rows, from its first row down to and including the separator
     open_, sep_seen = False, False
-    for c in chunks:
+    while todo:
+        c = todo.pop()
         lines = c.page_content.split("\n")
         lead = 0
         while lead < len(lines) and is_table_row(lines[lead]):
@@ -126,9 +130,24 @@ def repeat_table_headers(chunks: list[Document]) -> None:
         # a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
         sep_first = is_separator_row(lines[0])
         has_sep = any(is_separator_row(x) for x in lines[1:lead])
-        need = head[:-1] if sep_first and sep_seen else head  # the overlap copy already has the separator
-        if open_ and lead and (sep_first or sep_seen != has_sep) and 2 * len("\n".join(need)) <= settings.CHUNK_SIZE:  # ponytail: can pass CHUNK_SIZE
-            c.page_content = "\n".join(need) + "\n" + c.page_content
+        need = "\n".join(head[:-1] if sep_first and sep_seen else head)  # the overlap copy already has the separator
+        room = settings.CHUNK_SIZE - len(need) - 1
+        if open_ and lead and (sep_first or sep_seen != has_sep) and 2 * len(need) <= settings.CHUNK_SIZE and len(lines[0]) <= room:
+            used, keep = 0, 0
+            for i, x in enumerate(lines):  # how many lines fit under the column names
+                if i and used + 1 + len(x) > room:
+                    break
+                used += len(x) + (1 if i else 0)
+                keep = i + 1
+            body = c.page_content
+            if keep < len(lines):
+                rest = "\n".join(lines[keep:]).strip()
+                lines = lines[:keep]
+                body = "\n".join(lines).strip()
+                if rest:
+                    todo.append(Document(page_content=rest, metadata=dict(c.metadata)))
+            c.page_content = need + "\n" + body
+        out.append(c)
         start = len(lines)
         while start and is_table_row(lines[start - 1]):
             start -= 1
@@ -144,6 +163,7 @@ def repeat_table_headers(chunks: list[Document]) -> None:
         else:  # a new table starts here
             head, sep_seen = (run if sep_at is None else run[: sep_at + 1]), sep_at is not None
         open_ = True
+    return out
 
 
 def is_heading_only(text: str) -> bool:
@@ -177,8 +197,7 @@ def _chunk_python(md: str) -> list[Document]:
             add(c)
     if title is not None:
         add(title)
-    repeat_table_headers(merged)
-    return merged
+    return repeat_table_headers(merged)
 
 
 def serialize(chunks: list[Document], doc_hash: str, source: str) -> list[Document]:

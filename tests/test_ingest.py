@@ -63,7 +63,7 @@ def test_cut_table_whose_separator_row_is_in_the_second_piece():
 
 def test_separator_row_copied_by_the_overlap_does_not_hide_the_column_names():
     a, b = Document(page_content="intro\n| H |\n|---|"), Document(page_content="|---|\n| a |\n| b |")
-    ingest.repeat_table_headers([a, b])
+    _, b = ingest.repeat_table_headers([a, b])
     assert b.page_content == "| H |\n|---|\n| a |\n| b |"
 
 
@@ -72,6 +72,20 @@ def test_heading_with_no_text_goes_with_the_next_section_not_the_table_before():
     c0, c1 = ingest.chunk(f"## A\n\n{table(5)}\n\n{body}\n\n## Empty\n\n## Next\n\n{body}")
     assert "## Empty" not in c0.page_content and c1.page_content.startswith("## Empty")
     assert c1.metadata == {"h2": "Next"}
+
+
+def test_column_names_never_push_a_chunk_past_the_size_limit():
+    pieces = ingest.chunk("## Results\n\n" + table(300))
+    assert all(len(c.page_content) <= settings.CHUNK_SIZE for c in pieces)
+    rows = [r for c in pieces for r in c.page_content.split("\n") if r.startswith("| model")]
+    assert {f"| model{i:03d} | 0.{i:03d} |" for i in range(300)} <= set(rows)  # every row is still there
+    assert all(c.page_content.split("\n")[0] == "| Model | MAP |" for c in pieces[1:])
+
+
+def test_column_names_are_skipped_when_a_single_row_would_not_fit_under_them():
+    wide = "| " + "x" * (settings.CHUNK_SIZE - 5) + " |"
+    a, b = Document(page_content="| H |\n|---|"), Document(page_content=wide)
+    assert ingest.repeat_table_headers([a, b])[1].page_content == wide
 
 
 def test_short_table_stays_whole_and_text_is_left_alone():

@@ -203,20 +203,42 @@ fn is_separator_row(line: &str) -> bool {
     s.chars().count() > 1 && s.starts_with('|') && s.ends_with('|') && s.contains('-') && s.chars().all(|c| "|-: \t".contains(c))
 }
 
-/// Same as repeat_table_headers in app/ingest.py. A chunk may grow past `size` by the header; a header over half of `size` is not repeated.
-fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
+/// Same as repeat_table_headers in app/ingest.py. A piece that would pass `size` with the column names is cut at a line and the rest starts a new chunk.
+fn repeat_table_headers(chunks: Vec<Chunk>, size: usize) -> Vec<Chunk> {
+    let mut out = Vec::with_capacity(chunks.len());
+    let mut todo: Vec<Chunk> = chunks.into_iter().rev().collect(); // a stack: the rest of a cut chunk goes back on top
     let mut head: Vec<String> = Vec::new(); // the open table's rows, from its first row down to and including the separator
     let (mut open, mut sep_seen) = (false, false);
-    for c in chunks.iter_mut() {
-        let lines: Vec<String> = c.text.split('\n').map(str::to_string).collect();
+    while let Some(mut c) = todo.pop() {
+        let mut lines: Vec<String> = c.text.split('\n').map(str::to_string).collect();
         let lead = lines.iter().take_while(|l| is_table_row(l)).count();
         // a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
         let sep_first = is_separator_row(&lines[0]);
         let has_sep = lines[1..lead.max(1)].iter().any(|l| is_separator_row(l));
-        let need = if sep_first && sep_seen { &head[..head.len() - 1] } else { &head[..] }; // the overlap copy already has the separator
-        if open && lead > 0 && (sep_first || sep_seen != has_sep) && 2 * len(&need.join("\n")) <= size {
-            c.text = format!("{}\n{}", need.join("\n"), c.text);
+        let need = if sep_first && sep_seen { &head[..head.len() - 1] } else { &head[..] }.join("\n"); // the overlap copy already has the separator
+        let room = size.saturating_sub(len(&need) + 1);
+        if open && lead > 0 && (sep_first || sep_seen != has_sep) && 2 * len(&need) <= size && len(&lines[0]) <= room {
+            let (mut used, mut keep) = (0usize, 0usize);
+            for (i, x) in lines.iter().enumerate() {
+                // how many lines fit under the column names
+                if i > 0 && used + 1 + len(x) > room {
+                    break;
+                }
+                used += len(x) + usize::from(i > 0);
+                keep = i + 1;
+            }
+            let mut body = c.text.clone();
+            if keep < lines.len() {
+                let rest = strip(&lines[keep..].join("\n")).to_string();
+                lines.truncate(keep);
+                body = strip(&lines.join("\n")).to_string();
+                if !rest.is_empty() {
+                    todo.push(Chunk { text: rest, headings: c.headings.clone() });
+                }
+            }
+            c.text = format!("{need}\n{body}");
         }
+        out.push(c);
         let start = lines.len() - lines.iter().rev().take_while(|l| is_table_row(l)).count();
         if start == lines.len() {
             // the chunk does not end inside a table
@@ -240,6 +262,7 @@ fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
         }
         open = true;
     }
+    out
 }
 
 // ---- step 3: the whole chunker -------------------------------------------------------------------------------------------------------------
@@ -295,9 +318,7 @@ pub fn chunk(md: &str, size: usize, overlap: usize, min_chunk: usize) -> Vec<Chu
     if let Some((t, t_headings)) = title {
         add(&mut merged, t, t_headings, size, min_chunk);
     }
-    let mut chunks: Vec<Chunk> = merged.into_iter().map(|(c, _)| c).collect();
-    repeat_table_headers(&mut chunks, size);
-    chunks
+    repeat_table_headers(merged.into_iter().map(|(c, _)| c).collect(), size)
 }
 
 #[cfg(test)]
@@ -353,11 +374,11 @@ mod tests {
 
     #[test]
     fn a_separator_row_copied_by_the_overlap_does_not_hide_the_column_names() {
-        let mut c = vec![
+        let c = vec![
             Chunk { text: "intro\n| H |\n|---|".into(), headings: Default::default() },
             Chunk { text: "|---|\n| a |\n| b |".into(), headings: Default::default() },
         ];
-        repeat_table_headers(&mut c, 1500);
+        let c = repeat_table_headers(c, 1500);
         assert_eq!(c[1].text, "| H |\n|---|\n| a |\n| b |");
     }
 
@@ -368,6 +389,16 @@ mod tests {
         assert_eq!(c.len(), 2);
         assert!(!c[0].contains("## Empty") && c[1].starts_with("## Empty"));
         assert!(is_heading_only("## A  \n# B") && !is_heading_only("## A\ntext") && !is_heading_only("#tag") && !is_heading_only("####### x") && !is_heading_only(""));
+    }
+
+    #[test]
+    fn column_names_are_skipped_when_a_single_row_would_not_fit_under_them() {
+        let wide = format!("| {} |", "x".repeat(1495));
+        let c = vec![
+            Chunk { text: "| H |\n|---|".into(), headings: Default::default() },
+            Chunk { text: wide.clone(), headings: Default::default() },
+        ];
+        assert_eq!(repeat_table_headers(c, 1500)[1].text, wide);
     }
 
     #[test]
