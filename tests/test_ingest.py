@@ -61,6 +61,12 @@ def test_cut_table_whose_separator_row_is_in_the_second_piece():
     assert all("| Model | MAP |\n|---|---|" in c.page_content for c in pieces[1:])
 
 
+def test_separator_row_copied_by_the_overlap_does_not_hide_the_column_names():
+    a, b = Document(page_content="intro\n| H |\n|---|"), Document(page_content="|---|\n| a |\n| b |")
+    ingest.repeat_table_headers([a, b])
+    assert b.page_content == "| H |\n|---|\n| a |\n| b |"
+
+
 def test_short_table_stays_whole_and_text_is_left_alone():
     md = "## Results\n\n" + table(5) + "\n\nAfter the table, a plain paragraph."
     [c] = ingest.chunk(md)

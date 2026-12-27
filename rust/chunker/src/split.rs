@@ -210,9 +210,12 @@ fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
     for c in chunks.iter_mut() {
         let lines: Vec<String> = c.text.split('\n').map(str::to_string).collect();
         let lead = lines.iter().take_while(|l| is_table_row(l)).count();
-        let has_sep = lines[..lead].iter().any(|l| is_separator_row(l));
-        if open && lead > 0 && sep_seen != has_sep && 2 * len(&head.join("\n")) <= size {
-            c.text = format!("{}\n{}", head.join("\n"), c.text);
+        // a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
+        let sep_first = is_separator_row(&lines[0]);
+        let has_sep = lines[1..lead.max(1)].iter().any(|l| is_separator_row(l));
+        let need = if sep_first && sep_seen { &head[..head.len() - 1] } else { &head[..] }; // the overlap copy already has the separator
+        if open && lead > 0 && (sep_first || sep_seen != has_sep) && 2 * len(&need.join("\n")) <= size {
+            c.text = format!("{}\n{}", need.join("\n"), c.text);
         }
         let start = lines.len() - lines.iter().rev().take_while(|l| is_table_row(l)).count();
         if start == lines.len() {
@@ -224,7 +227,7 @@ fn repeat_table_headers(chunks: &mut [Chunk], size: usize) {
         let run = &lines[start..];
         let sep_at = run.iter().position(|l| is_separator_row(l));
         let upto = sep_at.map_or(run.len(), |i| i + 1);
-        if open && start == 0 && !(sep_seen && sep_at.is_some()) {
+        if open && start == 0 && !(sep_seen && sep_at > Some(0)) {
             // the same table goes on
             if !sep_seen {
                 head.extend_from_slice(&run[..upto]);
@@ -317,6 +320,16 @@ mod tests {
         let short = texts("## R\n\n| Model | MAP |\n|---|---|\n| a | 1 |", 1500, 150, 350);
         assert_eq!(short.len(), 1);
         assert_eq!(short[0].matches("| Model | MAP |").count(), 1);
+    }
+
+    #[test]
+    fn a_separator_row_copied_by_the_overlap_does_not_hide_the_column_names() {
+        let mut c = vec![
+            Chunk { text: "intro\n| H |\n|---|".into(), headings: Default::default() },
+            Chunk { text: "|---|\n| a |\n| b |".into(), headings: Default::default() },
+        ];
+        repeat_table_headers(&mut c, 1500);
+        assert_eq!(c[1].text, "| H |\n|---|\n| a |\n| b |");
     }
 
     #[test]

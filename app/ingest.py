@@ -122,9 +122,12 @@ def repeat_table_headers(chunks: list[Document]) -> None:
         lead = 0
         while lead < len(lines) and is_table_row(lines[lead]):
             lead += 1
-        has_sep = any(is_separator_row(x) for x in lines[:lead])
-        if open_ and lead and sep_seen != has_sep and 2 * len("\n".join(head)) <= settings.CHUNK_SIZE:  # ponytail: header may push a chunk past CHUNK_SIZE
-            c.page_content = "\n".join(head) + "\n" + c.page_content
+        # a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
+        sep_first = is_separator_row(lines[0])
+        has_sep = any(is_separator_row(x) for x in lines[1:lead])
+        need = head[:-1] if sep_first and sep_seen else head  # the overlap copy already has the separator
+        if open_ and lead and (sep_first or sep_seen != has_sep) and 2 * len("\n".join(need)) <= settings.CHUNK_SIZE:  # ponytail: can pass CHUNK_SIZE
+            c.page_content = "\n".join(need) + "\n" + c.page_content
         start = len(lines)
         while start and is_table_row(lines[start - 1]):
             start -= 1
@@ -133,7 +136,7 @@ def repeat_table_headers(chunks: list[Document]) -> None:
             continue
         run = lines[start:]
         sep_at = next((i for i, x in enumerate(run) if is_separator_row(x)), None)
-        if open_ and start == 0 and not (sep_seen and sep_at is not None):  # the same table goes on
+        if open_ and start == 0 and not (sep_seen and sep_at):  # the same table goes on
             if not sep_seen:
                 head += run if sep_at is None else run[: sep_at + 1]
                 sep_seen = sep_at is not None
