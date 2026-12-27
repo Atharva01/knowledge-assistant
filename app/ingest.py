@@ -51,8 +51,14 @@ def markdown_path(source: str, owner: int | None = None) -> Path:
     return settings.MARKDOWN_DIR / owner_subdir(owner) / f"{Path(source).stem}.md"
 
 
+def _squeeze_row(m: re.Match) -> str:
+    row = re.sub(r"[ \t]{2,}", " ", m.group(0)).rstrip()
+    return re.sub(r"-{3,}", "---", row) if is_separator_row(row) else row
+
+
 def clean_markdown(md: str) -> str:
     md = re.sub(r"<!--.*?-->", "", md, flags=re.S)  # Docling placeholders: images, undecoded formulas
+    md = re.sub(r"^[ \t]*\|.*$", _squeeze_row, md, flags=re.M)  # Docling pads table cells to the column width: blanks were two thirds of a table
     return md.replace("\\_", "_")  # markdown export escapes underscores: eleven\_turbo\_v2\_5 -> eleven_turbo_v2_5
 
 
@@ -81,7 +87,8 @@ def convert(path: Path, progress=None) -> str:
 
 
 def chunk(md: str) -> list[Document]:
-    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged into the previous. CHUNKER picks the implementation; the output is the same."""
+    """Markdown -> sections by heading -> size-capped chunks, tiny ones merged (a bare heading into the next one, the rest into the previous),
+    table column names repeated on cut tables. CHUNKER picks the implementation; the output is the same."""
     return _chunk_rust(md) if settings.CHUNKER == "rust" else _chunk_python(md)
 
 
@@ -96,16 +103,101 @@ def _chunk_rust(md: str) -> list[Document]:
     ]
 
 
+def is_table_row(line: str) -> bool:
+    return line.strip().startswith("|")
+
+
+def is_separator_row(line: str) -> bool:
+    """The `|---|---|` row under a table's column names."""
+    s = line.strip()
+    return len(s) > 1 and s[0] == s[-1] == "|" and "-" in s and not set(s) - set("|-: \t")
+
+
+def repeat_table_headers(chunks: list[Document]) -> list[Document]:
+    """A table cut across chunks leaves its later pieces as bare rows of numbers. Put the column names (the table's rows down to the
+    `|---|` row) on top of each piece. A piece that would pass CHUNK_SIZE with them is cut at a line and the rest starts a new chunk.
+    rust/chunker/src/split.rs does the same: the two must give the same chunks."""
+    out: list[Document] = []
+    todo = chunks[::-1]  # a stack: the rest of a cut chunk goes back on top
+    head: list[str] = []  # the open table's rows, from its first row down to and including the separator
+    open_, sep_seen = False, False
+    while todo:
+        c = todo.pop()
+        lines = c.page_content.split("\n")
+        lead = 0
+        while lead < len(lines) and is_table_row(lines[lead]):
+            lead += 1
+        # a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
+        sep_first = is_separator_row(lines[0])
+        has_sep = any(is_separator_row(x) for x in lines[1:lead])
+        need = "\n".join(head[:-1] if sep_first and sep_seen else head)  # the overlap copy already has the separator
+        room = settings.CHUNK_SIZE - len(need) - 1
+        if open_ and lead and (sep_first or sep_seen != has_sep) and 2 * len(need) <= settings.CHUNK_SIZE and len(lines[0]) <= room:
+            used, keep = 0, 0
+            for i, x in enumerate(lines):  # how many lines fit under the column names
+                if i and used + 1 + len(x) > room:
+                    break
+                used += len(x) + (1 if i else 0)
+                keep = i + 1
+            body = c.page_content
+            if keep < len(lines):
+                rest = "\n".join(lines[keep:]).strip()
+                lines = lines[:keep]
+                body = "\n".join(lines).strip()
+                if rest:
+                    todo.append(Document(page_content=rest, metadata=dict(c.metadata)))
+            c.page_content = need + "\n" + body
+        out.append(c)
+        start = len(lines)
+        while start and is_table_row(lines[start - 1]):
+            start -= 1
+        if start == len(lines):  # the chunk does not end inside a table
+            head, open_, sep_seen = [], False, False
+            continue
+        run = lines[start:]
+        sep_at = next((i for i, x in enumerate(run) if is_separator_row(x)), None)
+        if open_ and start == 0 and not (sep_seen and sep_at):  # the same table goes on
+            if not sep_seen:
+                head += run if sep_at is None else run[: sep_at + 1]
+                sep_seen = sep_at is not None
+        else:  # a new table starts here
+            head, sep_seen = (run if sep_at is None else run[: sep_at + 1]), sep_at is not None
+        open_ = True
+    return out
+
+
+def is_heading_only(text: str) -> bool:
+    """Only heading lines: a section with a title and no text of its own (Docling gives '## 4 Analysis' then '## 4.1 ...' straight after)."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    return bool(lines) and all(re.match(r"#{1,6}( |$)", x) for x in lines)
+
+
 def _chunk_python(md: str) -> list[Document]:
-    chunks =[c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
+    chunks = [c for c in _by_size.split_documents(_by_header.split_text(md)) if c.page_content.strip()]
     merged: list[Document] = []
-    for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
+
+    def add(c: Document) -> None:
         if (merged and len(c.page_content) < settings.MIN_CHUNK
                 and len(merged[-1].page_content) + len(c.page_content) + 2 <= settings.CHUNK_SIZE):
             merged[-1].page_content += "\n\n" + c.page_content  # ponytail: ignores heading boundaries; previous chunk's headings win
         else:
             merged.append(c)
-    return merged
+
+    title: Document | None = None  # a heading-only chunk waits here for the text it titles
+    for c in chunks:  # orphan fix: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
+        if title is not None:
+            if len(title.page_content) + len(c.page_content) + 2 <= settings.CHUNK_SIZE:
+                c.page_content = title.page_content + "\n\n" + c.page_content  # a title belongs to the text after it, not to the table before it
+            else:
+                add(title)
+            title = None
+        if len(c.page_content) < settings.MIN_CHUNK and is_heading_only(c.page_content):
+            title = c
+        else:
+            add(c)
+    if title is not None:
+        add(title)
+    return repeat_table_headers(merged)
 
 
 def serialize(chunks: list[Document], doc_hash: str, source: str) -> list[Document]:

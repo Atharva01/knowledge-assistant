@@ -1,7 +1,8 @@
 //! Port of what app/ingest.py `chunk()` does with langchain_text_splitters:
 //!   1. MarkdownHeaderTextSplitter(#, ##, ###; strip_headers=False)   -> `header_sections`
 //!   2. RecursiveCharacterTextSplitter(separators "\n\n", "\n", " ", ""; keep_separator=True) -> `split_text`
-//!   3. the orphan merge (a chunk under MIN_CHUNK is glued to the previous one) -> `chunk`
+//!   3. the orphan merge (a chunk under MIN_CHUNK is glued to the previous one, a heading with no text to the next one) -> `chunk`
+//!   4. the column names of a table cut across chunks are repeated on top of each later piece -> `repeat_table_headers`
 //! The output must equal the Python one chunk for chunk (tests/test_chunker_rust.py checks that), so quirks are kept on purpose and marked "quirk".
 
 use std::collections::VecDeque;
@@ -190,31 +191,134 @@ fn split_text(text: &str, separators: &[&str], size: usize, overlap: usize) -> V
     out
 }
 
+// ---- step 4: column names on every piece of a cut table ------------------------------------------------------------------------------------
+
+fn is_table_row(line: &str) -> bool {
+    strip(line).starts_with('|')
+}
+
+/// The `|---|---|` row under a table's column names.
+fn is_separator_row(line: &str) -> bool {
+    let s = strip(line);
+    s.chars().count() > 1 && s.starts_with('|') && s.ends_with('|') && s.contains('-') && s.chars().all(|c| "|-: \t".contains(c))
+}
+
+/// Same as repeat_table_headers in app/ingest.py. A piece that would pass `size` with the column names is cut at a line and the rest starts a new chunk.
+fn repeat_table_headers(chunks: Vec<Chunk>, size: usize) -> Vec<Chunk> {
+    let mut out = Vec::with_capacity(chunks.len());
+    let mut todo: Vec<Chunk> = chunks.into_iter().rev().collect(); // a stack: the rest of a cut chunk goes back on top
+    let mut head: Vec<String> = Vec::new(); // the open table's rows, from its first row down to and including the separator
+    let (mut open, mut sep_seen) = (false, false);
+    while let Some(mut c) = todo.pop() {
+        let mut lines: Vec<String> = c.text.split('\n').map(str::to_string).collect();
+        let lead = lines.iter().take_while(|l| is_table_row(l)).count();
+        // a separator row with no row above it in this chunk is the overlap copy of the previous chunk's, not a new table's
+        let sep_first = is_separator_row(&lines[0]);
+        let has_sep = lines[1..lead.max(1)].iter().any(|l| is_separator_row(l));
+        let need = if sep_first && sep_seen { &head[..head.len() - 1] } else { &head[..] }.join("\n"); // the overlap copy already has the separator
+        let room = size.saturating_sub(len(&need) + 1);
+        if open && lead > 0 && (sep_first || sep_seen != has_sep) && 2 * len(&need) <= size && len(&lines[0]) <= room {
+            let (mut used, mut keep) = (0usize, 0usize);
+            for (i, x) in lines.iter().enumerate() {
+                // how many lines fit under the column names
+                if i > 0 && used + 1 + len(x) > room {
+                    break;
+                }
+                used += len(x) + usize::from(i > 0);
+                keep = i + 1;
+            }
+            let mut body = c.text.clone();
+            if keep < lines.len() {
+                let rest = strip(&lines[keep..].join("\n")).to_string();
+                lines.truncate(keep);
+                body = strip(&lines.join("\n")).to_string();
+                if !rest.is_empty() {
+                    todo.push(Chunk { text: rest, headings: c.headings.clone() });
+                }
+            }
+            c.text = format!("{need}\n{body}");
+        }
+        out.push(c);
+        let start = lines.len() - lines.iter().rev().take_while(|l| is_table_row(l)).count();
+        if start == lines.len() {
+            // the chunk does not end inside a table
+            (open, sep_seen) = (false, false);
+            head.clear();
+            continue;
+        }
+        let run = &lines[start..];
+        let sep_at = run.iter().position(|l| is_separator_row(l));
+        let upto = sep_at.map_or(run.len(), |i| i + 1);
+        if open && start == 0 && !(sep_seen && sep_at > Some(0)) {
+            // the same table goes on
+            if !sep_seen {
+                head.extend_from_slice(&run[..upto]);
+                sep_seen = sep_at.is_some();
+            }
+        } else {
+            // a new table starts here
+            head = run[..upto].to_vec();
+            sep_seen = sep_at.is_some();
+        }
+        open = true;
+    }
+    out
+}
+
 // ---- step 3: the whole chunker -------------------------------------------------------------------------------------------------------------
+
+/// Only heading lines: a section with a title and no text of its own. Same as is_heading_only in app/ingest.py.
+fn is_heading_only(text: &str) -> bool {
+    let mut lines = text.split('\n').map(strip).filter(|l| !l.is_empty()).peekable();
+    lines.peek().is_some()
+        && lines.all(|l| {
+            let n = l.chars().take_while(|&c| c == '#').count();
+            (1..=6).contains(&n) && (l.chars().count() == n || l.chars().nth(n) == Some(' '))
+        })
+}
+
+/// Add a chunk; a tiny one (run-in label, stray line) loses its context, so it is glued to the previous one when that fits.
+fn add(merged: &mut Vec<(Chunk, usize)>, text: String, headings: Headings, size: usize, min_chunk: usize) {
+    let n = len(&text);
+    if n < min_chunk {
+        if let Some((last, last_n)) = merged.last_mut() {
+            if *last_n + n + 2 <= size {
+                last.text.push_str("\n\n"); // quirk: ignores heading boundaries, the previous chunk's headings win
+                last.text.push_str(&text);
+                *last_n += n + 2;
+                return;
+            }
+        }
+    }
+    merged.push((Chunk { text, headings }, n));
+}
 
 pub fn chunk(md: &str, size: usize, overlap: usize, min_chunk: usize) -> Vec<Chunk> {
     let mut merged: Vec<(Chunk, usize)> = Vec::new(); // each chunk with its length in characters
+    let mut title: Option<(String, Headings)> = None; // a heading-only chunk waits here for the text it titles
     for (section, headings) in header_sections(md) {
-        for text in split_text(&section, &SEPARATORS, size, overlap) {
+        for mut text in split_text(&section, &SEPARATORS, size, overlap) {
             if strip(&text).is_empty() {
                 continue;
             }
-            let n = len(&text);
-            if n < min_chunk {
-                // orphan: a tiny chunk (run-in label, stray line) loses its context, so glue it to the previous one
-                if let Some((last, last_n)) = merged.last_mut() {
-                    if *last_n + n + 2 <= size {
-                        last.text.push_str("\n\n"); // quirk: ignores heading boundaries, the previous chunk's headings win
-                        last.text.push_str(&text);
-                        *last_n += n + 2;
-                        continue;
-                    }
+            if let Some((t, t_headings)) = title.take() {
+                if len(&t) + len(&text) + 2 <= size {
+                    text = format!("{t}\n\n{text}"); // a title belongs to the text after it, not to the table before it
+                } else {
+                    add(&mut merged, t, t_headings, size, min_chunk);
                 }
             }
-            merged.push((Chunk { text, headings: headings.clone() }, n));
+            if len(&text) < min_chunk && is_heading_only(&text) {
+                title = Some((text, headings.clone()));
+            } else {
+                add(&mut merged, text, headings.clone(), size, min_chunk);
+            }
         }
     }
-    merged.into_iter().map(|(c, _)| c).collect()
+    if let Some((t, t_headings)) = title {
+        add(&mut merged, t, t_headings, size, min_chunk);
+    }
+    repeat_table_headers(merged.into_iter().map(|(c, _)| c).collect(), size)
 }
 
 #[cfg(test)]
@@ -255,6 +359,52 @@ mod tests {
         assert!(is_space('\u{1c}') && !is_printable('\u{a0}') && !is_printable('\u{200b}') && is_printable('é'));
         let c = texts("```\n  indented\n\n  code\n```", 1500, 150, 0);
         assert_eq!(c, ["```\nindented\n\ncode\n```"]);
+    }
+
+    #[test]
+    fn a_cut_table_repeats_its_column_names_on_every_piece() {
+        let rows: Vec<String> = (0..200).map(|i| format!("| model{i:03} | 0.{i:03} |")).collect();
+        let c = texts(&format!("## Results\n\n| Model | MAP |\n|---|---|\n{}", rows.join("\n")), 1500, 150, 350);
+        assert!(c.len() > 2);
+        assert!(c[1..].iter().all(|t| t.starts_with("| Model | MAP |\n|---|---|")));
+        let short = texts("## R\n\n| Model | MAP |\n|---|---|\n| a | 1 |", 1500, 150, 350);
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].matches("| Model | MAP |").count(), 1);
+    }
+
+    #[test]
+    fn a_separator_row_copied_by_the_overlap_does_not_hide_the_column_names() {
+        let c = vec![
+            Chunk { text: "intro\n| H |\n|---|".into(), headings: Default::default() },
+            Chunk { text: "|---|\n| a |\n| b |".into(), headings: Default::default() },
+        ];
+        let c = repeat_table_headers(c, 1500);
+        assert_eq!(c[1].text, "| H |\n|---|\n| a |\n| b |");
+    }
+
+    #[test]
+    fn a_heading_with_no_text_goes_with_the_next_section_not_the_previous() {
+        let body = "word ".repeat(100);
+        let c = texts(&format!("## A\n\n{body}\n\n## Empty\n\n## Next\n\n{body}"), 1500, 150, 350);
+        assert_eq!(c.len(), 2);
+        assert!(!c[0].contains("## Empty") && c[1].starts_with("## Empty"));
+        assert!(is_heading_only("## A  \n# B") && !is_heading_only("## A\ntext") && !is_heading_only("#tag") && !is_heading_only("####### x") && !is_heading_only(""));
+    }
+
+    #[test]
+    fn column_names_are_skipped_when_a_single_row_would_not_fit_under_them() {
+        let wide = format!("| {} |", "x".repeat(1495));
+        let c = vec![
+            Chunk { text: "| H |\n|---|".into(), headings: Default::default() },
+            Chunk { text: wide.clone(), headings: Default::default() },
+        ];
+        assert_eq!(repeat_table_headers(c, 1500)[1].text, wide);
+    }
+
+    #[test]
+    fn separator_rows_are_told_from_empty_rows() {
+        assert!(is_separator_row("|---|:--:|") && is_separator_row("  | - | - |  "));
+        assert!(!is_separator_row("| | |") && !is_separator_row("|") && !is_separator_row("| a-b |"));
     }
 
     #[test]
