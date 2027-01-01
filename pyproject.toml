@@ -5,12 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "ag-ui-langgraph==0.1.0",
+    "ag-ui-langgraph==0.2.0",
     "alembic>=1.20.1",
-    "docling-rs==2.100.1",  # the default PDF engine; pinned because the project calls itself experimental (rust/README.md)
+    "docling-rs==2.127.1",  # the default PDF engine; pinned because the project calls itself experimental (rust/README.md)
     "beautifulsoup4>=4.12",  # agent/tools.py web_fetch (was only transitive, via docling)
     "fastapi[standard]>=0.162.4",
-    "langchain==1.6.0",
+    "langchain==1.7.1",
     "langchain-chroma>=1.1.0",
     "langchain-community>=0.4.2",
     "langchain-core>=1.8.0",
